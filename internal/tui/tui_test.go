@@ -509,13 +509,15 @@ func TestStatusTickInterval(t *testing.T) {
 	}
 }
 
-func TestStatusPollOverrideReplacesEveryCadence(t *testing.T) {
+func TestParseStatusPollIgnoresInvalidValues(t *testing.T) {
 	for _, bad := range []string{"", "fast", "0s", "-1s"} {
 		if got := parseStatusPoll(bad); got != 0 {
 			t.Errorf("parseStatusPoll(%q) = %v, want 0", bad, got)
 		}
 	}
+}
 
+func TestStatusPollOverrideReplacesEveryCadence(t *testing.T) {
 	prev := statusPollOverride
 	statusPollOverride = parseStatusPoll("100ms")
 	defer func() { statusPollOverride = prev }()

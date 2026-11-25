@@ -3,19 +3,19 @@
 package e2e
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/tui"
 )
 
 // A queued `ym ctl send` waits while the user has a draft in the agent's
-// input box (docs/ctl.md). The first ten tests are the manual flows of the
-// branch that built it; the rest cover its other key rules.
+// input box (docs/ctl.md).
 
 const heldSign = "1 queued · waiting for your draft"
 
-// Flow 1.
+// The reply says the message is held, and the agent pane shows the sign.
 func TestSendWhileTypingIsHeld(t *testing.T) {
 	term, alpha := openAgent(t)
 
@@ -23,20 +23,14 @@ func TestSendWhileTypingIsHeld(t *testing.T) {
 	alpha.WaitBox("fix the")
 	reply := send(term, "hi")
 
-	if !strings.Contains(reply, "held: the user is typing") {
-		t.Errorf("send reply = %q, want it to say the message is held", reply)
-	}
+	assertReply(t, reply, "held: the user is typing")
 	term.WaitForColor(heldSign, "yellow")
 	assertHeld(t, term, alpha, 1, "fix the")
 }
 
-// Flow 2.
+// Enter sends the draft; the queue follows when that turn ends.
 func TestEnterSendsTheDraftThenTheQueue(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("fix the")
-	alpha.WaitBox("fix the")
-	send(term, "hi")
-	term.WaitFor(heldSign)
+	term, alpha := heldDraft(t)
 
 	term.Press("enter")
 	alpha.WaitLog(`got: "fix the"`)
@@ -47,13 +41,8 @@ func TestEnterSendsTheDraftThenTheQueue(t *testing.T) {
 	alpha.WaitLog(`got: "fix the"`, `got: "hi"`)
 }
 
-// Flow 3.
 func TestCtrlCReleasesTheHold(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("fix the")
-	alpha.WaitBox("fix the")
-	send(term, "hi")
-	term.WaitFor(heldSign)
+	term, alpha := heldDraft(t)
 
 	term.Press("ctrl+c")
 
@@ -61,27 +50,24 @@ func TestCtrlCReleasesTheHold(t *testing.T) {
 	term.WaitGone(heldSign)
 }
 
-// Flow 4, first half, and two Esc more than a second apart.
+// One Esc keeps the draft, and so does a second one after the double-Esc
+// window.
 func TestOneEscKeepsTheHold(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("fix the")
-	alpha.WaitBox("fix the")
-	send(term, "hi")
+	term, alpha := heldDraft(t)
 
 	term.Press("esc")
 	assertHeld(t, term, alpha, 1, "fix the")
 
-	// The second Esc comes after the double-Esc window (1 s) closed.
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(tui.DraftEscWindow + 200*time.Millisecond)
 	term.Press("esc")
 	assertHeld(t, term, alpha, 1, "fix the")
 }
 
-// Flow 4, second half: a double Esc arrives as one alt+esc key when both
-// bytes come in one read, or as two Esc keys.
+// A double Esc arrives as one alt+esc key when both bytes come in one read,
+// or as two Esc keys.
 func TestDoubleEscReleasesTheHold(t *testing.T) {
 	presses := map[string]func(term *Term){
-		"one write": func(term *Term) { term.SendRaw("\x1b\x1b") },
+		"one write": func(term *Term) { term.Type("\x1b\x1b") },
 		"two writes": func(term *Term) {
 			term.Press("esc")
 			time.Sleep(300 * time.Millisecond)
@@ -90,11 +76,7 @@ func TestDoubleEscReleasesTheHold(t *testing.T) {
 	}
 	for name, press := range presses {
 		t.Run(name, func(t *testing.T) {
-			term, alpha := openAgent(t)
-			term.Type("fix the")
-			alpha.WaitBox("fix the")
-			send(term, "hi")
-			term.WaitFor(heldSign)
+			term, alpha := heldDraft(t)
 
 			press(term)
 
@@ -103,17 +85,11 @@ func TestDoubleEscReleasesTheHold(t *testing.T) {
 	}
 }
 
-// Flow 5: Enter that picks a file in Claude's @ menu sends nothing, so the
-// draft stays. More typing and an Enter that does send release it once the
-// turn starts.
+// Enter that picks a file in Claude's @ menu sends nothing, so the draft
+// stays. More typing and an Enter that does send release it once the turn
+// starts.
 func TestFilePickKeepsTheHold(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("@ma")
-	alpha.WaitBox("@ma")
-	send(term, "hi")
-
-	term.Press("enter")
-	alpha.WaitBox("@ma ")
+	term, alpha := pickedFile(t)
 	assertHeld(t, term, alpha, 1, "@ma ")
 
 	term.Type("fix")
@@ -129,29 +105,21 @@ func TestFilePickKeepsTheHold(t *testing.T) {
 // After an Enter that sent nothing, ctrl+c still empties the box and frees
 // the queue.
 func TestCtrlCAfterAPickReleasesTheHold(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("@ma")
-	alpha.WaitBox("@ma")
-	send(term, "hi")
-	term.Press("enter")
-	alpha.WaitBox("@ma ")
+	term, alpha := pickedFile(t)
 
 	term.Press("ctrl+c")
 
 	alpha.WaitLog(`got: "hi"`)
 }
 
-// Flow 6: a message typed while the agent is busy goes to Claude's own queue
-// on Enter, so ym's queue is not held by it. Each message arrives whole.
+// A message typed while the agent is busy goes to Claude's own queue on
+// Enter, so ym's queue is not held by it. Each message arrives whole.
 func TestTypingWhileBusyDoesNotMixMessages(t *testing.T) {
 	term, alpha := openAgent(t)
 	term.Type("first")
 	term.Press("enter")
 	alpha.WaitStatus("busy")
-	reply := send(term, "hi")
-	if !strings.Contains(reply, "delivered when the agent is idle") {
-		t.Errorf("send reply = %q, want it queued for idle, not held", reply)
-	}
+	assertReply(t, send(term, "hi"), "delivered when the agent is idle")
 
 	term.Type("second")
 	alpha.WaitBox("second")
@@ -162,7 +130,7 @@ func TestTypingWhileBusyDoesNotMixMessages(t *testing.T) {
 	alpha.WaitLog(`got: "first"`, `got: "second"`, `got: "hi"`)
 }
 
-// Flow 7: keys that answer a permission prompt are not a draft.
+// Keys that answer a permission prompt are not a draft.
 func TestPromptAnswerDoesNotHold(t *testing.T) {
 	term, alpha := openAgent(t)
 	alpha.Waiting()
@@ -171,11 +139,8 @@ func TestPromptAnswerDoesNotHold(t *testing.T) {
 	alpha.WaitLog("answered: 1")
 	alpha.WaitStatus("busy")
 	alpha.Idle()
-	reply := send(term, "hi")
 
-	if !strings.Contains(reply, "sent to") {
-		t.Errorf("send reply = %q, want it sent at once", reply)
-	}
+	assertReply(t, send(term, "hi"), "sent to")
 	alpha.WaitLog("answered: 1", `got: "hi"`)
 }
 
@@ -187,67 +152,51 @@ func TestEscOnAPromptDoesNotHold(t *testing.T) {
 	term.Press("esc")
 	alpha.WaitLog("answered: esc")
 	alpha.WaitStatus("idle")
-	reply := send(term, "hi")
 
-	if !strings.Contains(reply, "sent to") {
-		t.Errorf("send reply = %q, want it sent at once", reply)
-	}
+	assertReply(t, send(term, "hi"), "sent to")
 	alpha.WaitLog("answered: esc", `got: "hi"`)
 }
 
-// Flow 8: two held messages are counted in the sign and in ym ctl list, and
-// go out together as one message.
+// Two held messages are counted in the sign and in ym ctl list, and go out
+// together as one message.
 func TestTwoHeldSendsGoAsOneMessage(t *testing.T) {
-	term, alpha := openAgent(t)
-	term.Type("fix the")
-	alpha.WaitBox("fix the")
-	send(term, "hi")
+	term, alpha := heldDraft(t)
+
 	send(term, "there")
 
 	term.WaitForColor("2 queued · waiting for your draft", "yellow")
 	assertHeld(t, term, alpha, 2, "fix the")
-	if list := term.Ctl("list"); !strings.Contains(list, "queued=2  held") {
-		t.Errorf("ym ctl list = %q, want queued=2  held", list)
-	}
-
+	assertReply(t, term.Ctl("list"), "queued=2  held")
 	term.Press("ctrl+c")
 	alpha.WaitLog(`got: "hi\n\nthere"`)
 }
 
-// Flow 9.
 func TestSendToAnIdleAgentIsDeliveredAtOnce(t *testing.T) {
 	term, alpha := openAgent(t)
 
-	reply := send(term, "hi")
+	assertReply(t, send(term, "hi"), "sent to repo/e2e")
 
-	if !strings.Contains(reply, "sent to repo/e2e") {
-		t.Errorf("send reply = %q, want it sent at once", reply)
-	}
 	alpha.WaitLog(`got: "hi"`)
 }
 
-// Flow 10: only a draft in the active agent holds the queue.
+// Only a draft in the active agent holds the queue.
 func TestDraftInAnotherAgentDoesNotHold(t *testing.T) {
 	term, alpha := openAgent(t)
 	term.Type("fix the")
 	alpha.WaitBox("fix the")
 
-	beta := term.NewAgent("repo/e2e", alpha)
-	reply := send(term, "hi")
+	second := term.NewAgent("repo/e2e")
+	assertReply(t, send(term, "hi"), "sent to")
 
-	if strings.Contains(reply, "held") {
-		t.Errorf("send reply = %q, want it not held", reply)
-	}
-	beta.WaitLog(`got: "hi"`)
+	second.WaitLog(`got: "hi"`)
 	if got := alpha.Box(); got != "fix the" {
-		t.Errorf("Alpha's box = %q, want the draft untouched", got)
+		t.Errorf("%s's box = %q, want the draft untouched", alpha.Label, got)
 	}
 	if got := alpha.Log(); len(got) != 0 {
-		t.Errorf("Alpha got %q, want nothing", got)
+		t.Errorf("%s got %q, want nothing", alpha.Label, got)
 	}
 }
 
-// A paste into the agent is a draft too.
 func TestPasteIsADraft(t *testing.T) {
 	term, alpha := openAgent(t)
 
@@ -265,11 +214,8 @@ func TestTypingInTheTerminalDoesNotHold(t *testing.T) {
 	term.WaitFor("alt+x close") // the terminal's key hints
 	term.Type("echo")
 
-	reply := send(term, "hi")
+	assertReply(t, send(term, "hi"), "sent to")
 
-	if !strings.Contains(reply, "sent to") {
-		t.Errorf("send reply = %q, want it sent at once", reply)
-	}
 	alpha.WaitLog(`got: "hi"`)
 }
 
@@ -283,10 +229,45 @@ func openAgent(t *testing.T) (*Term, *Agent) {
 	return term, alpha
 }
 
+// heldDraft opens the agent, types "fix the" and sends "hi", which ym holds.
+func heldDraft(t *testing.T) (*Term, *Agent) {
+	t.Helper()
+	term, alpha := openAgent(t)
+	term.Type("fix the")
+	alpha.WaitBox("fix the")
+	send(term, "hi")
+	term.WaitFor(heldSign)
+
+	return term, alpha
+}
+
+// pickedFile opens the agent, types "@ma", sends "hi", and presses the Enter
+// that picks a file in the fake's @ menu.
+func pickedFile(t *testing.T) (*Term, *Agent) {
+	t.Helper()
+	term, alpha := openAgent(t)
+	term.Type("@ma")
+	alpha.WaitBox("@ma")
+	send(term, "hi")
+	term.Press("enter")
+	alpha.WaitBox("@ma ")
+
+	return term, alpha
+}
+
+// send runs `ym ctl send repo/e2e text` and returns ym's reply.
 func send(term *Term, text string) string {
 	term.t.Helper()
 
 	return term.Ctl("send", "repo/e2e", text)
+}
+
+// assertReply checks that ym ctl's output contains want.
+func assertReply(t *testing.T, reply, want string) {
+	t.Helper()
+	if !strings.Contains(reply, want) {
+		t.Errorf("ym ctl replied %q, want it to contain %q", reply, want)
+	}
 }
 
 // assertHeld gives ym two status polls to deliver, then checks that nothing
@@ -303,7 +284,7 @@ func assertHeld(t *testing.T, term *Term, a *Agent, n int, box string) {
 	if got := a.Box(); got != box {
 		t.Errorf("%s's box = %q, want %q", a.Label, got, box)
 	}
-	if got := a.Log(); !slices.Equal(got, nil) {
+	if got := a.Log(); len(got) != 0 {
 		t.Errorf("%s got %q, want nothing", a.Label, got)
 	}
 }

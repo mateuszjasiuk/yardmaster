@@ -16,6 +16,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,6 +43,12 @@ type Status struct {
 // escWindow is how close two Esc presses must be to empty the box. ym assumes
 // the same window for Claude.
 const escWindow = time.Second
+
+// The markers around a bracketed paste.
+var (
+	pasteStart = []byte("\x1b[200~")
+	pasteEnd   = []byte("\x1b[201~")
+)
 
 func main() {
 	dir := os.Getenv("FAKECLAUDE_DIR")
@@ -83,6 +90,7 @@ func listAgents(dir string) error {
 		}
 		statuses = append(statuses, st)
 	}
+
 	out, err := json.Marshal(statuses)
 	if err != nil {
 		return err
@@ -102,6 +110,8 @@ type agent struct {
 	lastEsc time.Time
 }
 
+// runAgent is the fake's interactive mode, the one ym starts in a pane. It
+// reports itself idle, draws its box, and runs a prompt given as an argument.
 func runAgent(dir string, args []string) error {
 	a := &agent{dir: dir, pid: os.Getpid(), name: flagValue(args, "-n")}
 	cwd, _ := os.Getwd()
@@ -122,6 +132,7 @@ func runAgent(dir string, args []string) error {
 
 	if prompt := positionalPrompt(args); prompt != "" {
 		a.submit(prompt)
+		a.draw()
 	}
 
 	return a.readKeys(os.Stdin)
@@ -133,40 +144,39 @@ func (a *agent) readKeys(r io.Reader) error {
 	buf := make([]byte, 4096)
 	var pending []byte
 	inPaste := false
+
 	for {
 		n, err := r.Read(buf)
 		if err != nil {
 			return nil // ym closed the pane
 		}
 		pending = append(pending, buf[:n]...)
-
 		for len(pending) > 0 {
-			if inPaste {
-				end := strings.Index(string(pending), "\x1b[201~")
-				if end < 0 {
-					a.box += string(pending)
-					pending = nil
-					break
-				}
-				a.box += string(pending[:end])
-				pending = pending[end+len("\x1b[201~"):]
-				inPaste = false
-				continue
-			}
-			if strings.HasPrefix(string(pending), "\x1b[200~") {
-				pending = pending[len("\x1b[200~"):]
-				inPaste = true
-				continue
-			}
-			used := a.key(pending)
-			pending = pending[used:]
+			pending, inPaste = a.consume(pending, inPaste)
 		}
 		a.draw()
+		a.saveBox()
 	}
 }
 
-// key handles the key at the start of b and returns how many bytes it used.
-func (a *agent) key(b []byte) int {
+// consume handles the start of pending: a paste marker, pasted text, or one
+// key. It returns the bytes left and whether a paste is still open.
+func (a *agent) consume(pending []byte, inPaste bool) ([]byte, bool) {
+	if inPaste {
+		text, rest, closed := bytes.Cut(pending, pasteEnd)
+		a.box += string(text)
+		return rest, !closed
+	}
+	if rest, ok := bytes.CutPrefix(pending, pasteStart); ok {
+		return rest, true
+	}
+
+	return pending[a.handleKey(pending):], false
+}
+
+// handleKey handles the key at the start of b and returns how many bytes it
+// used.
+func (a *agent) handleKey(b []byte) int {
 	waiting := a.status().Status == "waiting"
 	switch {
 	case b[0] == 0x1b && len(b) > 1 && b[1] == 0x1b:
@@ -245,6 +255,7 @@ func (a *agent) answer(key string) {
 	a.setStatus("busy", "")
 }
 
+// draw repaints the fake's screen: its name, what it printed, and the box.
 func (a *agent) draw() {
 	var b strings.Builder
 	b.WriteString("\x1b[H\x1b[2J")
@@ -254,6 +265,10 @@ func (a *agent) draw() {
 	}
 	b.WriteString("> " + strings.ReplaceAll(a.box, "\n", "⏎"))
 	fmt.Print(b.String())
+}
+
+// saveBox writes the box to <pid>.box for the test.
+func (a *agent) saveBox() {
 	_ = os.WriteFile(filepath.Join(a.dir, strconv.Itoa(a.pid)+".box"), []byte(a.box), 0o644)
 }
 

@@ -5,7 +5,6 @@
 package e2e
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"image/color"
@@ -50,6 +49,7 @@ func TestMain(m *testing.M) {
 	}
 	bins.ym = filepath.Join(dir, "ym")
 	bins.fake = filepath.Join(dir, "fakeclaude")
+
 	builds := [][]string{
 		{"go", "build", "-o", bins.ym, "./cmd/ym"},
 		{"go", "build", "-tags", "e2e", "-o", bins.fake, "./e2e/fakeclaude"},
@@ -131,7 +131,7 @@ func Start(t *testing.T) *Term {
 	writeFile(t, filepath.Join(root, "config.toml"), fmt.Sprintf(`root = %q
 editor = "/bin/sh"
 shell = "/bin/sh"
-agent_names = ["Alpha", "Beta"]
+agent_names = ["Alpha"]
 
 [agents]
 enabled = ["claude"]
@@ -163,7 +163,7 @@ width = 0
 	t.Cleanup(term.stop)
 
 	term.WaitUntil("ym's socket answers", func() bool {
-		_, err := term.ctl("list")
+		_, err := ctl.Call(term.socket, ctl.Request{Op: ctl.OpList})
 		return err == nil
 	})
 
@@ -171,8 +171,8 @@ width = 0
 }
 
 // Spawn creates the worktree repo/name with an agent, as `ym ctl spawn`
-// does, and returns that agent once ym has polled its status. It retries
-// while ym is still scanning the repos at start.
+// does, and returns that agent (Alpha) once ym has polled its status. It
+// retries while ym is still scanning the repos at start.
 func (term *Term) Spawn(name string) *Agent {
 	term.t.Helper()
 	term.WaitUntil("ym ctl spawn repo "+name, func() bool {
@@ -183,7 +183,7 @@ func (term *Term) Spawn(name string) *Agent {
 		return err == nil
 	})
 
-	return term.newAgent("repo/" + name)
+	return term.agent("repo/"+name, "Alpha")
 }
 
 // OpenAgent opens the only worktree from the deck and goes to the agent
@@ -197,20 +197,20 @@ func (term *Term) OpenAgent(a *Agent) {
 	term.WaitFor("fake claude " + a.Label)
 }
 
-// NewAgent starts another agent in the open worktree from the agents board
+// NewAgent starts a second agent in the open worktree from the agents board
 // (the "where" field launches on Enter; the prompt field wants ctrl+enter,
 // which the legacy key encoding can't send) and returns it once it shows.
-func (term *Term) NewAgent(worktree string, known ...*Agent) *Agent {
+// With Alpha taken, ym names it "Alpha 2".
+func (term *Term) NewAgent(worktree string) *Agent {
 	term.t.Helper()
 	term.Press("alt+a")
 	term.WaitFor("AGENTS")
 	term.Press("ctrl+e")
 	term.WaitFor("NEW AGENT")
 	term.Press("tab", "enter")
-	a := term.newAgent(worktree, known...)
-	term.WaitFor("fake claude " + a.Label)
+	term.WaitFor("fake claude Alpha 2")
 
-	return a
+	return term.agent(worktree, "Alpha 2")
 }
 
 // WaitGone waits until text is no longer on the screen.
@@ -221,7 +221,8 @@ func (term *Term) WaitGone(text string) {
 	})
 }
 
-// Type sends text as typed keys.
+// Type sends text as typed keys, in one write. For bytes a terminal sends in
+// one go, like a fast double Esc, pass them as text: Type("\x1b\x1b").
 func (term *Term) Type(text string) {
 	term.emu.SendText(text)
 }
@@ -235,12 +236,6 @@ func (term *Term) Press(keys ...string) {
 	}
 }
 
-// SendRaw writes bytes to ym as one write, for key sequences a terminal
-// sends in one go (a fast double Esc).
-func (term *Term) SendRaw(data string) {
-	term.emu.SendText(data)
-}
-
 // Paste pastes text the way a terminal does: bracketed when ym asked for it.
 func (term *Term) Paste(text string) {
 	term.emu.Paste(text)
@@ -249,9 +244,10 @@ func (term *Term) Paste(text string) {
 // Screen returns the visible screen as text, one line per row, with trailing
 // spaces trimmed.
 func (term *Term) Screen() string {
+	screen := term.snapshot()
 	lines := make([]string, rows)
 	for y := range rows {
-		lines[y] = strings.TrimRight(term.row(y), " ")
+		lines[y] = strings.TrimRight(rowText(screen, y), " ")
 	}
 
 	return strings.Join(lines, "\n")
@@ -275,16 +271,7 @@ func (term *Term) WaitForColor(text, role string) {
 	}
 
 	term.WaitUntil(fmt.Sprintf("%q on screen in %s", text, role), func() bool {
-		for y := range rows {
-			x := strings.Index(term.row(y), text)
-			if x < 0 {
-				continue
-			}
-			if term.cellsColored(x, y, len([]rune(text)), want) {
-				return true
-			}
-		}
-		return false
+		return term.textInColor(text, want)
 	})
 }
 
@@ -306,8 +293,9 @@ func (term *Term) WaitUntil(what string, cond func() bool) {
 	term.t.Fatalf("waited %v for %s\n%s", waitTimeout, what, term.report())
 }
 
-// WaitPolls waits until ym has run the agents' status command n more times.
-// A check that something did not happen runs after it, so ym had the chance.
+// WaitPolls waits until ym has run `claude agents --json` (the fake's) n more
+// times. A check that something did not happen runs after it, so ym had the
+// chance.
 func (term *Term) WaitPolls(n int) {
 	term.t.Helper()
 	start := term.polls()
@@ -328,7 +316,7 @@ func (term *Term) Ctl(args ...string) string {
 	return out
 }
 
-// Worktree returns the worktree "repo/name" from `ym ctl list --json`; the
+// Worktree returns the worktree "repo/name" as `ym ctl list` reports it; the
 // test fails when ym doesn't list it.
 func (term *Term) Worktree(key string) ctl.WorktreeInfo {
 	term.t.Helper()
@@ -340,8 +328,8 @@ func (term *Term) Worktree(key string) ctl.WorktreeInfo {
 	return wt
 }
 
-// WaitWorktree waits until the worktree is listed in `ym ctl list --json`
-// and its entry matches.
+// WaitWorktree waits until `ym ctl list` reports the worktree and its entry
+// matches.
 func (term *Term) WaitWorktree(key, what string, match func(ctl.WorktreeInfo) bool) {
 	term.t.Helper()
 	term.WaitUntil(key+": "+what, func() bool {
@@ -358,23 +346,20 @@ type Agent struct {
 	Pid      int
 }
 
-// newAgent waits until ym lists an agent in the worktree that is none of
-// known, with a status ym has polled, and returns it. ym picks agent names at
-// random from agent_names, so tests find agents by order, not by name.
-func (term *Term) newAgent(worktree string, known ...*Agent) *Agent {
+// agent waits until ym lists the agent labelled label in the worktree, with a
+// status ym has polled, and returns it.
+func (term *Term) agent(worktree, label string) *Agent {
 	term.t.Helper()
-	isKnown := func(pid int) bool {
-		return slices.ContainsFunc(known, func(a *Agent) bool { return a.Pid == pid })
-	}
-	a := &Agent{term: term, worktree: worktree}
-	term.WaitWorktree(worktree, "a new agent polled", func(wt ctl.WorktreeInfo) bool {
-		for _, info := range wt.Agents {
-			if info.Pid != 0 && info.Status != "" && !isKnown(info.Pid) {
-				a.Pid, a.Label = info.Pid, info.Label
-				return true
-			}
+	a := &Agent{term: term, worktree: worktree, Label: label}
+	term.WaitWorktree(worktree, label+" polled", func(wt ctl.WorktreeInfo) bool {
+		i := slices.IndexFunc(wt.Agents, func(info ctl.AgentInfo) bool {
+			return info.Label == label && info.Pid != 0 && info.Status != ""
+		})
+		if i < 0 {
+			return false
 		}
-		return false
+		a.Pid = wt.Agents[i].Pid
+		return true
 	})
 
 	return a
@@ -436,9 +421,12 @@ func (a *Agent) WaitBox(text string) {
 	})
 }
 
+// setStatus rewrites the fake's status file in one rename, as the fake does,
+// then waits until ym sees the new status.
 func (a *Agent) setStatus(status, waitingFor string) {
 	a.term.t.Helper()
 	path := a.path(".json")
+
 	var st map[string]any
 	data, err := os.ReadFile(path)
 	if err == nil {
@@ -447,6 +435,7 @@ func (a *Agent) setStatus(status, waitingFor string) {
 	if err != nil {
 		a.term.t.Fatalf("read %s's status: %v", a.Label, err)
 	}
+
 	st["status"] = status
 	st["waitingFor"] = waitingFor
 	data, _ = json.Marshal(st)
@@ -465,12 +454,15 @@ func (a *Agent) path(ext string) string {
 	return filepath.Join(a.term.fakeDir, strconv.Itoa(a.Pid)+ext)
 }
 
+// findWorktree asks ym for its list over the socket, without the ym ctl
+// binary; waits call it every few milliseconds. A failed call fails the test.
 func (term *Term) findWorktree(key string) (ctl.WorktreeInfo, bool) {
 	term.t.Helper()
-	var resp ctl.Response
-	if err := json.Unmarshal([]byte(term.Ctl("list", "--json")), &resp); err != nil {
-		term.t.Fatal(err)
+	resp, err := ctl.Call(term.socket, ctl.Request{Op: ctl.OpList})
+	if err != nil {
+		term.t.Fatalf("ym ctl list: %v", err)
 	}
+
 	i := slices.IndexFunc(resp.Worktrees, func(wt ctl.WorktreeInfo) bool { return wt.Key == key })
 	if i < 0 {
 		return ctl.WorktreeInfo{}, false
@@ -479,6 +471,7 @@ func (term *Term) findWorktree(key string) (ctl.WorktreeInfo, bool) {
 	return resp.Worktrees[i], true
 }
 
+// ctl runs the ym ctl binary against this ym.
 func (term *Term) ctl(args ...string) (string, error) {
 	cmd := exec.Command(bins.ym, append([]string{"ctl"}, args...)...)
 	cmd.Env = append(slices.Clone(term.env), ctl.SocketEnv+"="+term.socket)
@@ -497,19 +490,11 @@ func (term *Term) git(dir string, args ...string) {
 	}
 }
 
+// pumpOutput feeds ym's output to the screen, and closes exited when ym's
+// side of the pty is gone.
 func (term *Term) pumpOutput() {
 	defer close(term.exited)
-	r := bufio.NewReader(term.pty)
-	buf := make([]byte, 32*1024)
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			_, _ = term.emu.Write(buf[:n])
-		}
-		if err != nil {
-			return
-		}
-	}
+	_, _ = io.Copy(term.emu, term.pty)
 }
 
 // stop ends ym and waits for it; ym closes its sessions on the way out.
@@ -527,8 +512,10 @@ func (term *Term) stop() {
 		<-done
 	}
 	term.pty.Close()
+	term.emu.Close() // ends the copy of vt's answers to the pty
 }
 
+// polls counts the fake's `agents --json` calls so far.
 func (term *Term) polls() int {
 	data, _ := os.ReadFile(filepath.Join(term.fakeDir, "polls.log"))
 
@@ -553,29 +540,58 @@ func (term *Term) report() string {
 	return b.String()
 }
 
-func (term *Term) row(y int) string {
-	var b strings.Builder
-	for x := 0; x < cols; x++ {
-		cell := term.emu.CellAt(x, y)
-		if cell == nil || cell.Content == "" {
-			if cell == nil || cell.Width != 0 {
-				b.WriteByte(' ')
-			}
+// snapshot copies the screen under one lock, so a check never sees half of
+// a redraw.
+func (term *Term) snapshot() uv.ScreenBuffer {
+	screen := uv.NewScreenBuffer(cols, rows)
+	term.emu.Draw(screen, uv.Rect(0, 0, cols, rows))
+
+	return screen
+}
+
+// textInColor reports whether text is on the screen with every one of its
+// cells drawn in want.
+func (term *Term) textInColor(text string, want color.Color) bool {
+	screen := term.snapshot()
+	for y := range rows {
+		line := rowText(screen, y)
+		x := strings.Index(line, text)
+		if x < 0 {
 			continue
 		}
-		b.WriteString(cell.Content)
+		col := utf8.RuneCountInString(line[:x])
+		if cellsColored(screen, col, y, utf8.RuneCountInString(text), want) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// rowText is row y as text. The cell after a wide character is empty and adds
+// nothing, so each rune in the text is one cell.
+func rowText(screen uv.ScreenBuffer, y int) string {
+	var b strings.Builder
+	for x := range cols {
+		cell := screen.CellAt(x, y)
+		switch {
+		case cell == nil:
+			b.WriteByte(' ')
+		case cell.Content != "":
+			b.WriteString(cell.Content)
+		case cell.Width != 0:
+			b.WriteByte(' ')
+		}
 	}
 
 	return b.String()
 }
 
-// cellsColored reports whether the n characters from byte offset x of row y
-// are drawn in want.
-func (term *Term) cellsColored(byteX, y, n int, want color.Color) bool {
-	// Turn the byte offset in the row's text into a cell column.
-	col := utf8.RuneCountInString(term.row(y)[:byteX])
+// cellsColored reports whether the n cells from column col of row y are drawn
+// in want.
+func cellsColored(screen uv.ScreenBuffer, col, y, n int, want color.Color) bool {
 	for i := range n {
-		cell := term.emu.CellAt(col+i, y)
+		cell := screen.CellAt(col+i, y)
 		if cell == nil || !sameColor(cell.Style.Fg, want) {
 			return false
 		}
@@ -584,6 +600,7 @@ func (term *Term) cellsColored(byteX, y, n int, want color.Color) bool {
 	return true
 }
 
+// sameColor compares two colours in 8-bit RGB and ignores alpha.
 func sameColor(a, b color.Color) bool {
 	if a == nil || b == nil {
 		return false

@@ -28,16 +28,16 @@ exists for these tests; users have no reason to set it.
 
 | Call | What it does |
 |------|--------------|
-| `term.Spawn("e2e")` | `ym ctl spawn repo e2e`; returns its agent once ym has polled it |
+| `term.Spawn("e2e")` | `ym ctl spawn repo e2e`; returns its agent, Alpha, once ym has polled it |
 | `term.OpenAgent(a)` | opens the worktree from the deck and goes to the agent pane |
-| `term.NewAgent("repo/e2e", a)` | starts another agent from the agents board |
+| `term.NewAgent("repo/e2e")` | starts a second agent, Alpha 2, from the agents board |
 | `term.Type("fix the")`, `term.Press("ctrl+c", "enter")` | keys, in the legacy encoding |
-| `term.SendRaw("\x1b\x1b")`, `term.Paste("…")` | bytes in one write; a bracketed paste |
+| `term.Type("\x1b\x1b")`, `term.Paste("…")` | bytes in one write (a fast double Esc); a bracketed paste |
 | `term.Ctl("send", "repo/e2e", "hi")` | `ym ctl` against this ym; returns its output |
 | `term.WaitFor(text)`, `term.WaitGone(text)` | wait for text on the screen, or for it to go |
 | `term.WaitForColor(text, "yellow")` | text drawn in a palette role (`tui.PaletteColor`) |
 | `term.Worktree("repo/e2e")`, `term.WaitWorktree(…)` | the entry in `ym ctl list --json` |
-| `term.WaitPolls(2)` | wait until ym has polled the agents twice more |
+| `term.WaitPolls(2)` | wait until ym has run the fake's `agents --json` twice more |
 | `a.Idle()`, `a.Waiting()` | end the agent's turn; show a permission prompt (waits until ym sees it) |
 | `a.WaitStatus("busy")` | wait until ym itself sees the status |
 | `a.Box()`, `a.WaitBox(text)` | the agent's input box, exactly |
@@ -71,16 +71,14 @@ func TestSendWhileTypingIsHeld(t *testing.T) {
 	alpha.WaitBox("fix the")
 	reply := send(term, "hi")
 
-	if !strings.Contains(reply, "held: the user is typing") {
-		t.Errorf("send reply = %q, want it to say the message is held", reply)
-	}
+	assertReply(t, reply, "held: the user is typing")
 	term.WaitForColor(heldSign, "yellow")
 	assertHeld(t, term, alpha, 1, "fix the")
 }
 ```
 
-ym names new agents at random from `agent_names`, so tests find agents by order (`Spawn`,
-`NewAgent`), not by name.
+The test config sets `agent_names = ["Alpha"]`. ym picks names at random from that list, so with
+one name the first agent is always Alpha and the second Alpha 2.
 
 ## What stays manual
 
