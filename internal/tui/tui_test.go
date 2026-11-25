@@ -509,6 +509,27 @@ func TestStatusTickInterval(t *testing.T) {
 	}
 }
 
+func TestStatusPollOverrideReplacesEveryCadence(t *testing.T) {
+	for _, bad := range []string{"", "fast", "0s", "-1s"} {
+		if got := parseStatusPoll(bad); got != 0 {
+			t.Errorf("parseStatusPoll(%q) = %v, want 0", bad, got)
+		}
+	}
+
+	prev := statusPollOverride
+	statusPollOverride = parseStatusPoll("100ms")
+	defer func() { statusPollOverride = prev }()
+
+	m := sampleModel()
+	if got := m.statusTickInterval(); got != 100*time.Millisecond {
+		t.Errorf("empty deck interval = %v, want 100ms", got)
+	}
+	m.agentStatus = map[int]AgentStatus{7: {Status: "busy"}}
+	if got := m.statusTickInterval(); got != 100*time.Millisecond {
+		t.Errorf("busy interval = %v, want 100ms", got)
+	}
+}
+
 func TestPickerKeyRefreshesDeck(t *testing.T) {
 	m := modelWithAgents(1)
 	m.screen = screenEditor
