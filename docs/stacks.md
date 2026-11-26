@@ -55,7 +55,8 @@ Inside the overlay, `j`/`k` scroll, `r` re-fetches, and `esc`/`q` close.
 
 For a branch in a `gh stack`, the bar's label shows its position and PR, such as `4/5 #1366`, and
 `ym ctl list` shows `stack=#1369 4/5  pr=#1366`. ym reads this from `.git/gh-stack`; it never
-changes a stack.
+changes a stack. Once ym has asked GitHub about the branch's PR (see the session list in
+[usage.md](usage.md)), `pr=` and the session list show GitHub's answer instead.
 
 - The bar's strip keeps a stack's open worktrees together, bottom to top, and collapses each stack
   you're not in to one item (`⛁ #1369`, with its most urgent state). `ctrl+y` shows them all in full
