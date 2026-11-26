@@ -406,7 +406,7 @@ func TestSidePanelGroupsAFeatureUnderItsName(t *testing.T) {
 	}
 
 	want := panelLines("", "  repo", " ⚑ sch-1", boxRows("★ claude", "lead"), activeBoxRows("claude", "m1"),
-		"", boxRows("claude", "a-other"))
+		boxRows("claude", "a-other"))
 	if got := firstPanelRows(m, want); got != want {
 		t.Fatalf("panel rows:\n%s\nwant:\n%s", got, want)
 	}
@@ -558,7 +558,7 @@ func TestSidePanelNamesTheAccountInsteadOfABackground(t *testing.T) {
 	}
 
 	want := panelLines("", "  repo", " ⛁ #4", boxRows("claude", "a"), boxRows("claude", "b"), activeBoxRows("claude", "c"), boxRows("claude", "d"),
-		"", boxRows("claude", "beta"), "  repo · private", boxRows("claude", "zed"))
+		boxRows("claude", "beta"), "  repo · private", boxRows("claude", "zed"))
 	got := firstPanelRows(m, want)
 	if got != want {
 		t.Fatalf("panel rows:\n%s\nwant:\n%s", got, want)

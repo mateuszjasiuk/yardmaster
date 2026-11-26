@@ -204,8 +204,8 @@ type sidePanelRow struct {
 }
 
 // sidePanelBlock is one box of the side panel with the rows above it that
-// belong to it (a blank row that ends a stack, the repo's or the stack's
-// header), so they scroll and fit together. The box is drawn only when it is
+// belong to it (the repo's, the feature's or the stack's header), so they
+// scroll and fit together. The box is drawn only when it is
 // in the window.
 type sidePanelBlock struct {
 	lead        []sidePanelRow
@@ -269,11 +269,9 @@ func (m Model) sidePanelBlocks() []sidePanelBlock {
 	return blocks
 }
 
-// sidePanelLeadRows are the rows above the first box of groups[i]: a blank row
-// that ends a feature or the gh stack you're in when a box of the same repo
-// follows, as nothing else shows where it ends; the repo's header for a new
-// repo; the feature's or the stack's header where it starts. showsRepo reports
-// whether they hold the repo's header.
+// sidePanelLeadRows are the rows above the first box of groups[i]: the repo's
+// header for a new repo, and the feature's or the stack's header where it
+// starts. showsRepo reports whether they hold the repo's header.
 func (m Model) sidePanelLeadRows(groups []agentGroup, i int) (lead []sidePanelRow, showsRepo bool) {
 	g := groups[i]
 	var prev agentGroup
@@ -283,14 +281,9 @@ func (m Model) sidePanelLeadRows(groups []agentGroup, i int) (lead []sidePanelRo
 	inStack := inGhStack(g)
 	continuesStack := i > 0 && inStack && sameGhStack(prev, g)
 	startsFeature := g.feature != "" && prev.feature != g.feature
-	stackEnded := i > 0 && inGhStack(prev) && !continuesStack
-	featureEnded := prev.feature != "" && prev.feature != g.feature
 	newRepo := i == 0 || prev.repo != g.repo || prev.account != g.account
 	showsRepo = newRepo && g.key != m.homeWSKey
 
-	if (stackEnded || featureEnded || startsFeature) && !newRepo {
-		lead = append(lead, sidePanelBlank)
-	}
 	if showsRepo {
 		lead = append(lead, sidePanelRow{text: sidePanelRepo(g, sidePanelWidth)})
 	}
