@@ -127,3 +127,19 @@ func TestSessionPRFloorIsMeasuredFromTheLastStart(t *testing.T) {
 		t.Fatal("a fetch past the floor should start")
 	}
 }
+
+func TestPaletteOpensASessionPR(t *testing.T) {
+	m, _ := stackModel()
+	m.sessionPRs = map[string]repoPRs{"repo": {fetched: true, prs: map[string]stack.PRSummary{
+		"wt": {Number: 142, State: "OPEN", URL: "https://github.com/me/app/pull/142"},
+	}}}
+
+	found := false
+	for _, c := range m.paletteCommands() {
+		found = found || c.title == "open PR #142: repo/wt"
+	}
+
+	if !found {
+		t.Fatal("the palette should offer the worktree's PR")
+	}
+}

@@ -2935,6 +2935,21 @@ func (m Model) paletteCommands() []paletteCmd {
 		})
 	}
 
+	// Open the PR of an active worktree's branch, as its side panel box shows it.
+	for _, it := range m.active {
+		pr, ok := m.sessionPR(it.repo.Name, it.view.WT.Branch)
+		if !ok || pr.URL == "" {
+			continue
+		}
+		url := pr.URL
+		cmds = append(cmds, paletteCmd{
+			title: fmt.Sprintf("open PR #%d: %s/%s", pr.Number, it.repo.Name, it.view.WT.Name),
+			run: func(m Model) (tea.Model, tea.Cmd) {
+				return m, openURLCmd(url)
+			},
+		})
+	}
+
 	// 1c. Stack verbs — one status row per stackable active worktree, plus a
 	// restack row when the cached rollup calls for one and a submit row when it
 	// carries submit-able work. Running a row opens the stack overlay and issues

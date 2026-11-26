@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"maps"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -74,6 +75,20 @@ func (m Model) sessionPR(repoName, branch string) (stack.PRSummary, bool) {
 	}
 
 	return stack.PRSummary{}, false
+}
+
+// worktreeBranch is the branch of the worktree key, "" when it is detached or
+// not on the deck.
+func (m Model) worktreeBranch(key string) string {
+	if it, ok := m.activeByKey(key); ok {
+		return it.view.WT.Branch
+	}
+	repoName, _, _ := strings.Cut(key, "/")
+	if it, ok := m.mainItem(repoName); ok && wsKey(it.repo.Name, it.view.WT.Name) == key {
+		return it.view.WT.Branch
+	}
+
+	return ""
 }
 
 // wantSessionPRs marks repos as wanting a fetch; nil means every repo on the
