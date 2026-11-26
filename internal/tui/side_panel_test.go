@@ -108,14 +108,15 @@ func panelRows(m Model) []string {
 	return rows
 }
 
-// boxRows is a box as plain text: the title in the top border, then each row.
+// boxRows is a box as plain text: the title in the top border, then each row,
+// then the blank row after the box.
 func boxRows(title string, rows ...string) string {
 	w := sidePanelWidth - 1
 	out := []string{" ╭─" + title + strings.Repeat("─", w-3-ansi.StringWidth(title)) + "╮"}
 	for _, r := range rows {
 		out = append(out, " │"+r+strings.Repeat(" ", w-2-ansi.StringWidth(r))+"│")
 	}
-	out = append(out, " ╰"+strings.Repeat("─", w-2)+"╯")
+	out = append(out, " ╰"+strings.Repeat("─", w-2)+"╯", "")
 	return strings.Join(out, "\n")
 }
 
@@ -125,7 +126,9 @@ func activeBoxRows(title string, rows ...string) string {
 	heavy := strings.NewReplacer("╭", "┏", "╮", "┓", "╰", "┗", "╯", "┛", "─", "━", "│", "┃").Replace(boxRows(title, rows...))
 	lines := strings.Split(heavy, "\n")
 	for i, l := range lines {
-		lines[i] = "▌" + strings.TrimPrefix(l, " ")
+		if l != "" {
+			lines[i] = "▌" + strings.TrimPrefix(l, " ")
+		}
 	}
 
 	return strings.Join(lines, "\n")
@@ -154,8 +157,8 @@ func TestSidePanelListsSessionsUnderTheirRepo(t *testing.T) {
 		t.Fatalf("panel rows:\n%s\nwant:\n%s", got, want)
 	}
 	rows := m.sidePanelRows()
-	if red := " " + lipgloss.NewStyle().Foreground(cRed).Render("╭─"); !strings.HasPrefix(rows[5].text, red) {
-		t.Fatalf("a waiting session's border should be red: %q", rows[5].text)
+	if red := " " + lipgloss.NewStyle().Foreground(cRed).Render("╭─"); !strings.HasPrefix(rows[6].text, red) {
+		t.Fatalf("a waiting session's border should be red: %q", rows[6].text)
 	}
 	for _, r := range m.sidePanelRows() {
 		if w := ansi.StringWidth(r.text); w != sidePanelWidth {
@@ -175,8 +178,7 @@ func TestSidePanelFollowsTheStackToggle(t *testing.T) {
 	}
 
 	m = pressCtrl(t, m, 'y')
-	want = panelLines("", "  repo", " ⛁ #4", boxRows("claude", "a"), boxRows("claude", "b"), boxRows("claude", "c"), boxRows("claude", "d"),
-		"", activeBoxRows("claude", "beta"))
+	want = panelLines("", "  repo", " ⛁ #4", boxRows("claude", "a"), boxRows("claude", "b"), boxRows("claude", "c"), boxRows("claude", "d"))
 	got = firstPanelRows(m, want)
 	if got != want {
 		t.Fatalf("ctrl+y should show the stack in full:\n%s\nwant:\n%s", got, want)
@@ -184,7 +186,7 @@ func TestSidePanelFollowsTheStackToggle(t *testing.T) {
 }
 
 // longPanelModel has 30 worktrees with one session each; wt29, the last, is
-// current. 22 panel rows fit the top row and 7 boxes.
+// current. 22 panel rows fit the top row and 5 boxes, each with its blank row.
 func longPanelModel(t *testing.T) Model {
 	t.Helper()
 	var names []string
@@ -214,10 +216,10 @@ func TestSidePanelScrollsToTheActiveSession(t *testing.T) {
 		t.Fatalf("the panel should fill the height: %d rows, want %d", len(rows), m.height-m.barHeight())
 	}
 	// The repo's header is above the window, so its name stays on the top row.
-	if want := "  repo             ↑ 23 more"; rows[0] != want {
+	if want := "  repo             ↑ 25 more"; rows[0] != want {
 		t.Fatalf("top row = %q, want %q", rows[0], want)
 	}
-	if want := activeBoxRows("claude", "wt29"); panelLines(rows[19:22]...) != want {
+	if want := activeBoxRows("claude", "wt29"); panelLines(rows[17:21]...) != want {
 		t.Fatalf("the active session's box should be the last one shown:\n%s", panelLines(rows...))
 	}
 }
@@ -227,17 +229,17 @@ func TestSidePanelWheelScrollsUntilTheActiveSessionChanges(t *testing.T) {
 
 	m = wheel(t, m, tea.MouseWheelUp)
 	rows := panelRows(m)
-	if rows[1] != " ╭─claude──────────────────╮" || rows[2] != " │wt22                     │" {
+	if rows[1] != " ╭─claude──────────────────╮" || rows[2] != " │wt24                     │" {
 		t.Fatalf("one wheel turn up should show one box more above:\n%s", panelLines(rows...))
 	}
-	// The "↓" row takes a row, so wt28 and wt29 are below now.
-	if rows[19] != "  ↓ 2 more" {
+	// The "↓" row takes a row, so wt29 is below now.
+	if rows[21] != "  ↓ 1 more" {
 		t.Fatalf("the boxes below the window should be counted:\n%s", panelLines(rows...))
 	}
 
-	// A click on "↓ 2 more" scrolls a page down, here back to the end.
-	mm, _ := m.handleMouseClick(tea.MouseClickMsg{X: 4, Y: m.barHeight() + 19, Button: tea.MouseLeft})
-	if got := panelRows(mm.(Model))[0]; !strings.HasSuffix(got, "↑ 23 more") {
+	// A click on "↓ 1 more" scrolls a page down, here back to the end.
+	mm, _ := m.handleMouseClick(tea.MouseClickMsg{X: 4, Y: m.barHeight() + 21, Button: tea.MouseLeft})
+	if got := panelRows(mm.(Model))[0]; !strings.HasSuffix(got, "↑ 25 more") {
 		t.Fatalf("a click on the ↓ row should scroll down, top row = %q", got)
 	}
 
@@ -247,7 +249,7 @@ func TestSidePanelWheelScrollsUntilTheActiveSessionChanges(t *testing.T) {
 	if got := panelRows(m); got[2] != rows[2] {
 		t.Fatalf("a redraw should keep the scroll, got:\n%s", panelLines(got...))
 	}
-	if got := panelRows(m)[0]; !strings.HasSuffix(got, "↑ 22 more !1") {
+	if got := panelRows(m)[0]; !strings.HasSuffix(got, "↑ 24 more !1") {
 		t.Fatalf("a hidden waiting session should be counted on the top row: %q", got)
 	}
 
@@ -309,8 +311,8 @@ func TestSidePanelGivesEachSessionABoxAndMarksTheActiveOne(t *testing.T) {
 	}
 	rows := m.sidePanelRows()
 	accent := accentStyle.Render("▌") + accentStyle.Render("┏━")
-	if !strings.HasPrefix(rows[2].text, accent) || strings.HasPrefix(rows[5].text, accent) {
-		t.Fatalf("only the active session's box should have the accent bar and heavy border:\n%q\n%q", rows[2].text, rows[5].text)
+	if !strings.HasPrefix(rows[2].text, accent) || strings.HasPrefix(rows[6].text, accent) {
+		t.Fatalf("only the active session's box should have the accent bar and heavy border:\n%q\n%q", rows[2].text, rows[6].text)
 	}
 }
 

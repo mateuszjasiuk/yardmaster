@@ -221,14 +221,18 @@ type sidePanelBlock struct {
 	active    bool
 }
 
-// height is how many rows the block takes: its lead rows and the box's three.
+// height is how many rows the block takes: its lead rows, the box's three and
+// the blank row after it.
 func (b sidePanelBlock) height() int {
-	return len(b.lead) + 3
+	return len(b.lead) + 4
 }
 
-// rows draws the block: its lead rows, then the box.
+// rows draws the block: its lead rows, then the box and a blank row, so the
+// boxes don't run into each other.
 func (b sidePanelBlock) rows() []sidePanelRow {
-	return append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.target)...)
+	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.target)...)
+
+	return append(rows, sidePanelBlank)
 }
 
 // sidePanelBlocks lists the panel's boxes as blocks: the agent strip's entries

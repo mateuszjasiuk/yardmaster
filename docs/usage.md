@@ -95,7 +95,7 @@ program that exits before it draws anything leaves a red `claude exited before i
 - **Session list:** `ctrl+\` opens the bar's open worktrees on the left, in the same order, under
   their repo, and under their feature (`⚑ name`, see [ctl.md](ctl.md)) or gh stack. A feature's
   manager comes first, marked `★`. Each agent session is a box: its sign (`!` waiting, `✓` done, `●`
-  working, `…` starting) and name in the top border, its worktree inside. A box with a sign has its border in
+  working, `…` starting) and name in the top border, its worktree inside, with a blank row after each box. A box with a sign has its border in
   the sign's colour. The session you'd come back to (the current worktree's active agent) has a
   heavy border and an accent bar on its left, in the accent colour when it has no sign. A stage the
   session set with `ym ctl stage` (`step 2`, `review`) sits in the box's bottom border. When the
