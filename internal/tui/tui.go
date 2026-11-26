@@ -1142,13 +1142,34 @@ func sessionUsageWindow(snap usage.Snapshot) *usage.Window {
 	return nil
 }
 
+// statusPollOverride is the agent-poll interval from YM_STATUS_POLL (a Go
+// duration such as "100ms"), read once at start; 0 keeps the normal cadence.
+// The end-to-end tests set it so they don't wait seconds for each status
+// change. An invalid value is ignored.
+var statusPollOverride = parseStatusPoll(os.Getenv("YM_STATUS_POLL"))
+
+// parseStatusPoll reads YM_STATUS_POLL's value; 0 for an empty, invalid or
+// non-positive one.
+func parseStatusPoll(s string) time.Duration {
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0
+	}
+
+	return d
+}
+
 // statusTickInterval picks the agent-poll cadence: 2s while any agent is
 // active (busy/waiting), 5s while ym hosts idle sessions, and 30s when ym hosts
 // nothing at all — the slow tick only keeps a lazy watch for claude sessions
 // started outside ym in known worktrees, so their deck badges still appear
 // (just up to 30s late) without ym spawning a subprocess every 5s for an empty
-// deck.
+// deck. statusPollOverride replaces all three.
 func (m Model) statusTickInterval() time.Duration {
+	if statusPollOverride > 0 {
+		return statusPollOverride
+	}
+
 	interval := 5 * time.Second
 	if m.mgr == nil || m.mgr.Count() == 0 {
 		interval = 30 * time.Second

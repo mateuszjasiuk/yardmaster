@@ -123,6 +123,7 @@ contents, prompts or session output leave your machine through ym.
 - [docs/stacks.md](docs/stacks.md) — stacked PRs
 - [docs/releasing.md](docs/releasing.md) — install script, releases
 - [docs/design-language.md](docs/design-language.md) — how ym should look and behave
+- [docs/e2e.md](docs/e2e.md) — end-to-end tests against the real binary
 
 Built with [Bubble Tea](https://charm.land/bubbletea) v2 and
 [charmbracelet/x/vt](https://github.com/charmbracelet/x).
