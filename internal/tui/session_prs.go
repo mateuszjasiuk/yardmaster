@@ -14,9 +14,9 @@ import (
 const (
 	// sessionPRsEvery is how often each repo's branch PRs are fetched again.
 	sessionPRsEvery = 60 * time.Second
-	// sessionPRsFloor is the least time between two fetches of one repo that
+	// sessionPRsMinGap is the least time between two fetches of one repo that
 	// nobody forced, so many agents finishing their turns at once ask once.
-	sessionPRsFloor = 15 * time.Second
+	sessionPRsMinGap = 15 * time.Second
 	// sessionPRsAtOnce is how many repos are fetched at the same time.
 	sessionPRsAtOnce = 2
 )
@@ -27,17 +27,20 @@ type repoPRs struct {
 	prs map[string]stack.PRSummary
 	// fetched: a fetch has succeeded at least once.
 	fetched bool
-	// failure is the last fetch's failure, "" after a success.
+	// failure is the last fetch's failure, "" after a success. A final one
+	// stops the repo: it isn't asked again until ym restarts.
 	failure stack.LookupFailure
-	// stopped: a failure asking again can't fix, so the repo isn't asked again
-	// until ym restarts.
-	stopped bool
+	// loading: a fetch is running.
 	loading bool
-	// pending: a fetch is wanted but waits for the running one, the floor, or
-	// a free slot; forced lets it skip the floor.
+	// pending: a fetch is wanted but waits for the running one, the min gap,
+	// or a free slot; forced lets it skip the min gap.
 	pending, forced bool
-	startedAt       time.Time
+	// lastStartedAt is when the last fetch started; the min gap counts from it.
+	lastStartedAt time.Time
 }
+
+// prLookupFunc finds the PRs of a repo's branches: stack.BranchPRSummaries.
+type prLookupFunc func(dir string, branches []string) (map[string]stack.PRSummary, error)
 
 type sessionPRsMsg struct {
 	repo string
@@ -46,7 +49,7 @@ type sessionPRsMsg struct {
 }
 
 // sessionPRsTickMsg fires every sessionPRsEvery; sessionPRsWakeMsg when a
-// fetch held back by the floor may start.
+// fetch held back by the min gap may start.
 type (
 	sessionPRsTickMsg struct{}
 	sessionPRsWakeMsg struct{}
@@ -92,7 +95,8 @@ func (m Model) worktreeBranch(key string) string {
 }
 
 // wantSessionPRs marks repos as wanting a fetch; nil means every repo on the
-// deck. force skips the floor (the deck's `r`). startSessionPRFetches runs them.
+// deck. force skips the min gap (the deck's `r`). startSessionPRFetches runs
+// them.
 func (m *Model) wantSessionPRs(repos []string, force bool) {
 	if repos == nil {
 		for _, g := range m.groups {
@@ -100,10 +104,7 @@ func (m *Model) wantSessionPRs(repos []string, force bool) {
 		}
 	}
 
-	m.sessionPRs = maps.Clone(m.sessionPRs)
-	if m.sessionPRs == nil {
-		m.sessionPRs = map[string]repoPRs{}
-	}
+	m.cloneSessionPRs()
 	for _, name := range repos {
 		e := m.sessionPRs[name]
 		e.pending, e.forced = true, e.forced || force
@@ -111,45 +112,47 @@ func (m *Model) wantSessionPRs(repos []string, force bool) {
 	}
 }
 
-// wantSessionPRsAt marks the repo of the worktree key as wanting a fetch, after
-// one of its agents finished a turn.
-func (m *Model) wantSessionPRsAt(key string) {
-	if it, ok := m.activeByKey(key); ok {
-		m.wantSessionPRs([]string{it.repo.Name}, false)
-	}
+// wantSessionPRsForWorktree marks the repo of the worktree key as wanting a
+// fetch, after one of its agents finished a turn.
+func (m *Model) wantSessionPRsForWorktree(key string) {
+	repoName, _, _ := strings.Cut(key, "/")
+	m.wantSessionPRs([]string{repoName}, false)
 }
 
 // startSessionPRFetches starts the wanted fetches, in deck order, that have no
-// fetch running, are past the floor (or forced) and fit in sessionPRsAtOnce.
-// For one held back by the floor it arms a single wake-up.
+// fetch running, are past the min gap (or forced) and fit in sessionPRsAtOnce.
+// For one held back by the min gap it arms a single wake-up.
 func (m *Model) startSessionPRFetches() tea.Cmd {
-	if m.prLookup == nil {
-		return nil
-	}
-
-	running := 0
+	running, pending := 0, 0
 	for _, e := range m.sessionPRs {
 		if e.loading {
 			running++
 		}
+		if e.pending {
+			pending++
+		}
+	}
+	if m.prLookup == nil || pending == 0 {
+		return nil
 	}
 
+	m.cloneSessionPRs()
 	var cmds []tea.Cmd
 	var wake time.Duration
 	for _, g := range m.groups {
 		name := g.Repo.Name
 		e := m.sessionPRs[name]
-		if !e.pending || e.loading || e.stopped || running >= sessionPRsAtOnce {
+		if !e.pending || e.loading || e.failure.Final() || running >= sessionPRsAtOnce {
 			continue
 		}
-		if wait := sessionPRsFloor - time.Since(e.startedAt); !e.forced && wait > 0 {
+		if wait := sessionPRsMinGap - time.Since(e.lastStartedAt); !e.forced && wait > 0 {
 			if wake == 0 || wait < wake {
 				wake = wait
 			}
 			continue
 		}
 
-		e.loading, e.pending, e.forced, e.startedAt = true, false, false, time.Now()
+		e.loading, e.pending, e.forced, e.lastStartedAt = true, false, false, time.Now()
 		m.sessionPRs[name] = e
 		running++
 		cmds = append(cmds, fetchSessionPRsCmd(m.prLookup, name, g.Repo.Path, groupBranches(g)))
@@ -166,10 +169,7 @@ func (m *Model) startSessionPRFetches() tea.Cmd {
 // fix stops the repo; not being logged in shows no PRs; any other failure
 // keeps the PRs fetched before, so a moment offline doesn't blank them.
 func (m *Model) applySessionPRs(msg sessionPRsMsg) {
-	m.sessionPRs = maps.Clone(m.sessionPRs)
-	if m.sessionPRs == nil {
-		m.sessionPRs = map[string]repoPRs{}
-	}
+	m.cloneSessionPRs()
 	e := m.sessionPRs[msg.repo]
 	e.loading = false
 
@@ -179,7 +179,6 @@ func (m *Model) applySessionPRs(msg sessionPRsMsg) {
 		e.prs, e.fetched, e.failure = msg.prs, true, ""
 	case errors.As(msg.err, &lookup):
 		e.failure = lookup.Kind
-		e.stopped = lookup.Kind.Final()
 		if lookup.Kind == stack.FailAuth || lookup.Kind == stack.FailNotGitHub {
 			e.prs, e.fetched = nil, true
 		}
@@ -189,7 +188,18 @@ func (m *Model) applySessionPRs(msg sessionPRsMsg) {
 	m.sessionPRs[msg.repo] = e
 }
 
-func fetchSessionPRsCmd(lookup func(string, []string) (map[string]stack.PRSummary, error), repoName, dir string, branches []string) tea.Cmd {
+// cloneSessionPRs gives m its own copy of sessionPRs to change, so an earlier
+// Model value keeps the map it had.
+func (m *Model) cloneSessionPRs() {
+	m.sessionPRs = maps.Clone(m.sessionPRs)
+	if m.sessionPRs == nil {
+		m.sessionPRs = map[string]repoPRs{}
+	}
+}
+
+// fetchSessionPRsCmd looks up the PRs of one repo's branches off the UI
+// goroutine.
+func fetchSessionPRsCmd(lookup prLookupFunc, repoName, dir string, branches []string) tea.Cmd {
 	return func() tea.Msg {
 		prs, err := lookup(dir, branches)
 		return sessionPRsMsg{repo: repoName, prs: prs, err: err}
@@ -218,22 +228,17 @@ func groupBranches(g Group) []string {
 // repo that isn't on GitHub has no PRs, so it gives no reason.
 func (m Model) ctlPR(repoName, branch string) (number int, state, unknown string) {
 	if pr, ok := m.sessionPR(repoName, branch); ok {
-		switch {
-		case pr.State == "MERGED":
-			state = "merged"
-		case pr.Draft:
-			state = "draft"
-		}
-		return pr.Number, state, ""
+		return pr.Number, pr.StateWord(), ""
 	}
 
 	e := m.sessionPRs[repoName]
-	switch {
-	case branch == "", e.failure == stack.FailNotGitHub:
+	if branch == "" || e.failure == stack.FailNotGitHub {
 		return 0, "", ""
-	case e.failure != "":
+	}
+	if e.failure != "" {
 		return 0, "", string(e.failure)
-	case !e.fetched:
+	}
+	if !e.fetched {
 		return 0, "", "loading"
 	}
 

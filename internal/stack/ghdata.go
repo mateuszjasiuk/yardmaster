@@ -279,6 +279,12 @@ func queryStackPRs(dir string, slug ghRepo, refs []ghRef) ([]ghPR, error) {
 // ghQueryArgs builds the argv for one batched query. Kept pure and separate from
 // the runner so the exact request is unit-testable without invoking gh.
 func ghQueryArgs(slug ghRepo, refs []ghRef) []string {
+	return ghGraphQLArgs(slug, ghQueryDocument(refs))
+}
+
+// ghGraphQLArgs is the argv to run a query document against the repo, with the
+// host named for GitHub Enterprise.
+func ghGraphQLArgs(slug ghRepo, doc string) []string {
 	args := []string{"api", "graphql"}
 	if slug.Host != "" && slug.Host != "github.com" {
 		args = append(args, "--hostname", slug.Host)
@@ -286,7 +292,7 @@ func ghQueryArgs(slug ghRepo, refs []ghRef) []string {
 	return append(args,
 		"-f", "owner="+slug.Owner,
 		"-f", "name="+slug.Name,
-		"-f", "query="+ghQueryDocument(refs))
+		"-f", "query="+doc)
 }
 
 // ghQueryDocument builds a GraphQL document that asks for one head branch per

@@ -70,6 +70,19 @@ type PRSummary struct {
 	Draft  bool
 }
 
+// StateWord is the PR's state as the side panel and `ym ctl list` tell it
+// apart: "merged", "draft", or "" when open.
+func (p PRSummary) StateWord() string {
+	switch {
+	case p.State == "MERGED":
+		return "merged"
+	case p.Draft:
+		return "draft"
+	}
+
+	return ""
+}
+
 // LookupFailure is why BranchPRSummaries has no answer, in the few kinds a caller
 // acts on.
 type LookupFailure string
@@ -150,12 +163,7 @@ func ghSummaryQueryArgs(slug ghRepo, branches []string) []string {
 	}
 	b.WriteString("}}fragment pr on PullRequest{number url state isDraft headRefName headRefOid headRepository{nameWithOwner}}")
 
-	args := []string{"api", "graphql"}
-	if slug.Host != "" && slug.Host != "github.com" {
-		args = append(args, "--hostname", slug.Host)
-	}
-
-	return append(args, "-f", "owner="+slug.Owner, "-f", "name="+slug.Name, "-f", "query="+b.String())
+	return ghGraphQLArgs(slug, b.String())
 }
 
 // pickBranchPRs chooses each branch's PR from the query's answer (newest first per
@@ -164,32 +172,31 @@ func ghSummaryQueryArgs(slug ghRepo, branches []string) []string {
 func pickBranchPRs(prs []ghPR, own map[string]bool, within func(branch, oid string) bool) map[string]PRSummary {
 	sort.SliceStable(prs, func(i, j int) bool { return prs[i].Number > prs[j].Number })
 
-	open := map[string]PRSummary{}
-	merged := map[string]PRSummary{}
+	var ownPRs []ghPR
 	for _, p := range prs {
-		if !own[strings.ToLower(p.HeadRepository.NameWithOwner)] {
-			continue
-		}
-		summary := PRSummary{Number: p.Number, URL: p.URL, State: p.State, Draft: p.IsDraft}
-		switch p.State {
-		case "OPEN":
-			if _, seen := open[p.HeadRefName]; !seen {
-				open[p.HeadRefName] = summary
-			}
-		case "MERGED":
-			if _, seen := merged[p.HeadRefName]; !seen && within(p.HeadRefName, p.HeadRefOid) {
-				merged[p.HeadRefName] = summary
-			}
+		if own[strings.ToLower(p.HeadRepository.NameWithOwner)] {
+			ownPRs = append(ownPRs, p)
 		}
 	}
 
-	for branch, summary := range merged {
-		if _, hasOpen := open[branch]; !hasOpen {
-			open[branch] = summary
+	picked := map[string]PRSummary{}
+	for _, p := range ownPRs {
+		if _, seen := picked[p.HeadRefName]; !seen && p.State == "OPEN" {
+			picked[p.HeadRefName] = prSummary(p)
+		}
+	}
+	// Only now the merged ones, so git runs only for branches with no open PR.
+	for _, p := range ownPRs {
+		if _, seen := picked[p.HeadRefName]; !seen && p.State == "MERGED" && within(p.HeadRefName, p.HeadRefOid) {
+			picked[p.HeadRefName] = prSummary(p)
 		}
 	}
 
-	return open
+	return picked
+}
+
+func prSummary(p ghPR) PRSummary {
+	return PRSummary{Number: p.Number, URL: p.URL, State: p.State, Draft: p.IsDraft}
 }
 
 // ownRepos is the lower-case owner/name of every remote of the checkout at dir. A

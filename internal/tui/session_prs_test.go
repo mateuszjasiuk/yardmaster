@@ -55,28 +55,28 @@ func TestSessionPRFetchesRunTwoReposAtATime(t *testing.T) {
 	}
 }
 
-func TestSessionPRFetchWantedDuringACallRunsAfterTheFloor(t *testing.T) {
+func TestSessionPRFetchWantedDuringACallRunsAfterTheMinGap(t *testing.T) {
 	m := prsModel("a")
 	m.wantSessionPRs(nil, false)
 	m.startSessionPRFetches()
 
-	m.wantSessionPRsAt("a/x") // no such worktree: nothing changes
+	m.wantSessionPRsForWorktree("x/wt") // no such repo: nothing starts
 	if m.sessionPRs["a"].pending {
-		t.Fatal("an unknown worktree should not want a fetch")
+		t.Fatal("a worktree of another repo should not mark a")
 	}
 	m.wantSessionPRs([]string{"a"}, false)
 	m.applySessionPRs(sessionPRsMsg{repo: "a", prs: map[string]stack.PRSummary{}})
 	cmd := m.startSessionPRFetches()
 
 	if a := m.sessionPRs["a"]; a.loading || !a.pending || !m.sessionPRsWaking || cmd == nil {
-		t.Fatalf("the wanted fetch should wait for the floor with a wake-up armed: %+v", a)
+		t.Fatalf("the wanted fetch should wait for the min gap with a wake-up armed: %+v", a)
 	}
 
 	m.wantSessionPRs([]string{"a"}, true)
 	m.startSessionPRFetches()
 
 	if !m.sessionPRs["a"].loading {
-		t.Fatal("a forced fetch should skip the floor")
+		t.Fatal("a forced fetch should skip the min gap")
 	}
 }
 
@@ -116,15 +116,15 @@ func TestSessionPRFailures(t *testing.T) {
 	}
 }
 
-func TestSessionPRFloorIsMeasuredFromTheLastStart(t *testing.T) {
+func TestSessionPRMinGapIsMeasuredFromTheLastStart(t *testing.T) {
 	m := prsModel("a")
-	m.sessionPRs = map[string]repoPRs{"a": {startedAt: time.Now().Add(-sessionPRsFloor)}}
+	m.sessionPRs = map[string]repoPRs{"a": {lastStartedAt: time.Now().Add(-sessionPRsMinGap)}}
 
 	m.wantSessionPRs(nil, false)
 	m.startSessionPRFetches()
 
 	if !m.sessionPRs["a"].loading {
-		t.Fatal("a fetch past the floor should start")
+		t.Fatal("a fetch past the min gap should start")
 	}
 }
 
@@ -151,7 +151,7 @@ func TestCtlPR(t *testing.T) {
 			"open": {Number: 1, State: "OPEN"}, "draft": {Number: 2, State: "OPEN", Draft: true}, "merged": {Number: 3, State: "MERGED"},
 		}},
 		"b": {fetched: true, failure: stack.FailAuth},
-		"c": {fetched: true, failure: stack.FailNotGitHub, stopped: true},
+		"c": {fetched: true, failure: stack.FailNotGitHub},
 	}
 
 	type want struct {

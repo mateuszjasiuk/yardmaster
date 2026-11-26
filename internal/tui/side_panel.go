@@ -347,6 +347,11 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 		worktreeSt = worktreeSt.Foreground(g.flag)
 	}
 
+	var pr prMark
+	if g.key != m.homeWSKey {
+		pr = m.sessionPRMark(g.repo, m.worktreeBranch(g.key))
+	}
+
 	var blocks []sidePanelBlock
 	for i := range g.agents {
 		a := &g.agents[i]
@@ -356,10 +361,6 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 		}
 		active := m.isActiveSession(*a)
 		sign, signSt := attnSign(a.attn, a.busy, a.starting, panelIdleStyle)
-		var pr prMark
-		if g.key != m.homeWSKey {
-			pr = m.sessionPRMark(g.repo, m.worktreeBranch(g.key))
-		}
 		blocks = append(blocks, sidePanelBlock{
 			look: sidePanelBoxLook{
 				heavy: active, sign: sign, mark: mark, seen: a.attn == attnSeen,
@@ -538,29 +539,31 @@ func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, target si
 	if b.mark != "" {
 		head += groupStyle.Render(b.mark) + " "
 	}
-	// The corner and one line before the title, at least one line and the
-	// corner after it. The PR takes a space on each side and one line before
-	// the corner, so it cuts a border of its own colour.
-	tail := ""
-	if pr.text != "" && lipgloss.Width(head)+lipgloss.Width(title)+lipgloss.Width(pr.text)+3 <= boxW-4 {
-		tail = " " + pr.st.Render(pr.text) + " "
-	}
-	head += b.titleSt.Render(truncateTo(title, boxW-4-lipgloss.Width(head)))
-	fill := strings.Repeat(edge.Top, boxW-3-lipgloss.Width(head)-lipgloss.Width(tail)-min(1, len(tail)))
-	body = padLine(b.bodySt.Render(truncateTo(body, boxW-2)), boxW-2)
 	margin := " "
 	if b.heavy {
 		margin = accentStyle.Render("▌")
 	}
+	// The corner and one line before the title, at least one line and the
+	// corner after it. The PR takes a space on each side and one line before
+	// the corner, so it cuts a border of its own colour.
+	headW, prW := lipgloss.Width(head), lipgloss.Width(pr.text)
+	prFits := pr.text != "" && headW+lipgloss.Width(title)+prW+3 <= boxW-4
+	head += b.titleSt.Render(truncateTo(title, boxW-4-headW))
+	beforeFill := margin + border.Render(edge.TopLeft+edge.Top) + head
+	fillW := boxW - 3 - lipgloss.Width(head)
+	afterFill := border.Render(edge.TopRight)
+	if prFits {
+		fillW -= prW + 3
+		afterFill = " " + pr.st.Render(pr.text) + " " + border.Render(edge.Top+edge.TopRight)
+	}
+	body = padLine(b.bodySt.Render(truncateTo(body, boxW-2)), boxW-2)
 
 	rows := []sidePanelRow{target, target, target}
-	rows[0].text = margin + border.Render(edge.TopLeft+edge.Top) + head + border.Render(fill+edge.TopRight)
-	if tail != "" {
-		rows[0].text = margin + border.Render(edge.TopLeft+edge.Top) + head + border.Render(fill) + tail +
-			border.Render(edge.Top+edge.TopRight)
+	rows[0].text = beforeFill + border.Render(strings.Repeat(edge.Top, fillW)) + afterFill
+	if prFits {
 		rows[0].prURL = pr.url
-		rows[0].prFrom = 3 + lipgloss.Width(head) + lipgloss.Width(fill) + 1
-		rows[0].prTo = rows[0].prFrom + lipgloss.Width(pr.text)
+		rows[0].prFrom = lipgloss.Width(beforeFill) + fillW + 1
+		rows[0].prTo = rows[0].prFrom + prW
 	}
 	rows[1].text = margin + border.Render(edge.Left) + body + border.Render(edge.Right)
 	rows[2].text = margin + bottomBorder(edge, border, stage, boxW)
@@ -640,10 +643,10 @@ func (m Model) sessionPRMark(repoName, branch string) prMark {
 	}
 
 	mark := prMark{text: fmt.Sprintf("#%d", pr.Number), st: accentStyle, url: pr.URL}
-	switch {
-	case pr.State == "MERGED":
+	switch pr.StateWord() {
+	case "merged":
 		mark.text, mark.st = "m"+mark.text, aheadStyle
-	case pr.Draft:
+	case "draft":
 		mark.st = dimStyle
 	}
 

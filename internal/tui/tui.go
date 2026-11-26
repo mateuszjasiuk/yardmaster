@@ -367,7 +367,7 @@ type Model struct {
 	// prLookup is stack.BranchPRSummaries, injected so tests stub it.
 	sessionPRs       map[string]repoPRs
 	sessionPRsWaking bool
-	prLookup         func(dir string, branches []string) (map[string]stack.PRSummary, error)
+	prLookup         prLookupFunc
 
 	screen     screen
 	current    *workspaceRef
@@ -1470,15 +1470,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if firstLoad && m.ctrl.RestoreSessions() {
 			m, restore = m.restoreSessions()
 		}
-		var prs tea.Cmd
+		var fetchPRs tea.Cmd
 		if firstLoad {
 			m, newFocus = m.focusNewWhenNothingIsActive()
 			m.wantSessionPRs(nil, false)
-			prs = m.startSessionPRFetches()
+			fetchPRs = m.startSessionPRFetches()
 		}
 		// Refresh the deck's stack cache for the active worktrees, respecting the
 		// freshness window (the deck's `r` re-kicks with force).
-		return m, tea.Batch(append(m.kickStackFetches(false), restore, newFocus, m.refreshGhStacksCmd(), prs)...)
+		return m, tea.Batch(append(m.kickStackFetches(false), restore, newFocus, m.refreshGhStacksCmd(), fetchPRs)...)
 
 	case loadingTickMsg:
 		// The restore can only move on and end here: its panes' first draws
@@ -1816,7 +1816,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				// A finished turn may have opened or merged a PR.
 				if key, ok := m.pathToKey(st.Cwd); ok {
-					m.wantSessionPRsAt(key)
+					m.wantSessionPRsForWorktree(key)
 				}
 				// Skip the bell if the user is already watching this agent; the
 				// finished turn still waits on them.
@@ -2187,7 +2187,7 @@ func (m *Model) applyProviderTransition(pid int, key, previous string, status Ag
 		return
 	}
 	// A finished turn may have opened or merged a PR.
-	m.wantSessionPRsAt(key)
+	m.wantSessionPRsForWorktree(key)
 	if m.watchingAgent(pid) {
 		if status.Status == "idle" {
 			m.recordAttention(pid, attnSeen, key, status.StartedAt)
@@ -2941,11 +2941,10 @@ func (m Model) paletteCommands() []paletteCmd {
 		if !ok || pr.URL == "" {
 			continue
 		}
-		url := pr.URL
 		cmds = append(cmds, paletteCmd{
 			title: fmt.Sprintf("open PR #%d: %s/%s", pr.Number, it.repo.Name, it.view.WT.Name),
 			run: func(m Model) (tea.Model, tea.Cmd) {
-				return m, openURLCmd(url)
+				return m, openURLCmd(pr.URL)
 			},
 		})
 	}
