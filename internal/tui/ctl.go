@@ -156,8 +156,9 @@ func (m Model) ctlInfo(it activeItem) ctl.WorktreeInfo {
 		info.Base, info.Ahead, info.Behind = it.view.BaseBranch, it.view.Ahead, it.view.Behind
 	}
 	if pos, ok := m.ghStackPosition(it.repo.Name, it.view.WT.Branch); ok {
-		info.Stack, info.StackIndex, info.StackTotal, info.PR = pos.Stack, pos.Index, pos.Total, pos.PR
+		info.Stack, info.StackIndex, info.StackTotal = pos.Stack, pos.Index, pos.Total
 	}
+	info.PR, info.PRState, info.PRUnknown = m.ctlPR(it.repo.Name, it.view.WT.Branch)
 	info.Open, info.Agents = m.ctlAgents(key)
 	if m.state != nil {
 		info.Queued = len(m.state.Queue(key))

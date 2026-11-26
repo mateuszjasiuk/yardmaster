@@ -98,8 +98,17 @@ program that exits before it draws anything leaves a red `claude exited before i
   working, `…` starting) and name in the top border, its worktree inside. A box with a sign has its border in
   the sign's colour. The session you'd come back to (the current worktree's active agent) has a
   heavy border and an accent bar on its left, in the accent colour when it has no sign. A stage the
-  session set with `ym ctl stage` (`step 2`, `review`) sits in the box's bottom border. Click a
-  box to open that session. When the boxes don't fit, the list scrolls with the mouse wheel and
+  session set with `ym ctl stage` (`step 2`, `review`) sits in the box's bottom border. When the
+  worktree's branch has a PR, its number sits at the end of the top border: `#142` in the accent
+  colour when open, gray when a draft, and `m#142` in green when merged (only while the branch has
+  nothing past the merged commit). A closed PR shows nothing. A long name keeps its room and the
+  number goes. Click the number to open the PR in the browser (or pick `open PR #142: repo/wt` in
+  the command palette); click elsewhere on a box to open that session. ym asks GitHub through
+  `gh` once a minute and soon after an agent finishes a turn, in one light query per repo; it only
+  counts PRs from your own repo's remotes, not other forks. When GitHub can't be reached it keeps
+  the last numbers. Without `gh`, only a gh stack branch shows a number, the one gh stack keeps
+  locally; without a GitHub remote, none shows. When the boxes don't fit, the
+  list scrolls with the mouse wheel and
   always moves to show the active session when it changes. `↑ N more` and `↓ N more` count the
   boxes out of view, with how many of them wait for you (`!`) or are done (`✓`); a click on one
   scrolls a page. The list pushes the session to the right (28 columns) instead of covering it, and the bar

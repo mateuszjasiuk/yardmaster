@@ -83,6 +83,8 @@ func (m Model) sidePanelClick(x, y int) (tea.Model, tea.Cmd, bool) {
 	}
 
 	switch r := rows[i]; {
+	case r.prURL != "" && x >= r.prFrom && x < r.prTo:
+		return m, openURLCmd(r.prURL), true
 	case r.agent != nil:
 		mm, cmd := m.focusBoardAgent(*r.agent)
 		return mm, cmd, true
@@ -190,12 +192,15 @@ func (m Model) sidePanelRows() []sidePanelRow {
 // sidePanelRow is one row of the side panel. On a box's rows, agent is the
 // session the box opens, or group the collapsed gh stack; both are nil on other
 // rows. scroll is how many boxes a click on the row scrolls: a page back on
-// "↑ N more", a page on "↓ N more", 0 elsewhere.
+// "↑ N more", a page on "↓ N more", 0 elsewhere. prURL is the PR a click on
+// columns prFrom to prTo (not included) opens instead of the session.
 type sidePanelRow struct {
-	text   string
-	group  *agentGroup
-	agent  *boardRow
-	scroll int
+	text         string
+	group        *agentGroup
+	agent        *boardRow
+	scroll       int
+	prURL        string
+	prFrom, prTo int
 }
 
 // sidePanelBlock is one box of the side panel with the rows above it that
@@ -207,6 +212,7 @@ type sidePanelBlock struct {
 	look        sidePanelBoxLook
 	title, body string
 	stage       string
+	pr          prMark
 	target      sidePanelRow
 	// repoAbove is the worktree whose repo header is above this box, out of
 	// its own rows; nil when the box holds the header or has none (home).
@@ -222,7 +228,7 @@ func (b sidePanelBlock) height() int {
 
 // rows draws the block: its lead rows, then the box.
 func (b sidePanelBlock) rows() []sidePanelRow {
-	return append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.target)...)
+	return append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.target)...)
 }
 
 // sidePanelBlocks lists the panel's boxes as blocks: the agent strip's entries
@@ -340,6 +346,11 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 		worktreeSt = worktreeSt.Foreground(g.flag)
 	}
 
+	var pr prMark
+	if g.key != m.homeWSKey {
+		pr = m.sessionPRMark(g.repo, m.worktreeBranch(g.key))
+	}
+
 	var blocks []sidePanelBlock
 	for i := range g.agents {
 		a := &g.agents[i]
@@ -354,7 +365,7 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 				heavy: active, sign: sign, mark: mark, seen: a.attn == attnSeen,
 				signSt: signSt, titleSt: identityStyle, bodySt: worktreeSt,
 			},
-			title: a.label, body: worktree, stage: a.stage, target: sidePanelRow{agent: a},
+			title: a.label, body: worktree, stage: a.stage, pr: pr, target: sidePanelRow{agent: a},
 			attn: a.attn, active: active,
 		})
 	}
@@ -498,11 +509,13 @@ type sidePanelBoxLook struct {
 }
 
 // render draws the box one column in from the panel's edge: the corner, the
-// sign (if any) and the title, the border to the right edge, then one row of
-// body and the bottom border, with the stage (if any) at its right end. A
-// heavy box has an accent bar in that first column, which a status colour on
-// its border can't hide. Every row opens what target opens.
-func (b sidePanelBoxLook) render(title, body, stage string, target sidePanelRow) []sidePanelRow {
+// sign (if any) and the title, the border to the right edge with the PR (if
+// any and the whole title still fits) near its end, then one row of body and
+// the bottom border, with the stage (if any) at its right end. A heavy box has
+// an accent bar in that first column, which a status colour on its border
+// can't hide. Every row opens what target opens, but a click on the PR opens
+// the PR.
+func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, target sidePanelRow) []sidePanelRow {
 	const boxW = sidePanelWidth - 1
 	edge := lipgloss.RoundedBorder()
 	if b.heavy {
@@ -525,18 +538,32 @@ func (b sidePanelBoxLook) render(title, body, stage string, target sidePanelRow)
 	if b.mark != "" {
 		head += groupStyle.Render(b.mark) + " "
 	}
-	// The corner and one line before the title, at least one line and the
-	// corner after it.
-	head += b.titleSt.Render(truncateTo(title, boxW-4-lipgloss.Width(head)))
-	fill := strings.Repeat(edge.Top, boxW-3-lipgloss.Width(head))
-	body = padLine(b.bodySt.Render(truncateTo(body, boxW-2)), boxW-2)
 	margin := " "
 	if b.heavy {
 		margin = accentStyle.Render("▌")
 	}
+	// The corner and one line before the title, at least one line and the
+	// corner after it. The PR takes a space on each side and one line before
+	// the corner, so it cuts a border of its own colour.
+	headW, prW := lipgloss.Width(head), lipgloss.Width(pr.text)
+	prFits := pr.text != "" && headW+lipgloss.Width(title)+prW+3 <= boxW-4
+	head += b.titleSt.Render(truncateTo(title, boxW-4-headW))
+	beforeFill := margin + border.Render(edge.TopLeft+edge.Top) + head
+	fillW := boxW - 3 - lipgloss.Width(head)
+	afterFill := border.Render(edge.TopRight)
+	if prFits {
+		fillW -= prW + 3
+		afterFill = " " + pr.st.Render(pr.text) + " " + border.Render(edge.Top+edge.TopRight)
+	}
+	body = padLine(b.bodySt.Render(truncateTo(body, boxW-2)), boxW-2)
 
 	rows := []sidePanelRow{target, target, target}
-	rows[0].text = margin + border.Render(edge.TopLeft+edge.Top) + head + border.Render(fill+edge.TopRight)
+	rows[0].text = beforeFill + border.Render(strings.Repeat(edge.Top, fillW)) + afterFill
+	if prFits {
+		rows[0].prURL = pr.url
+		rows[0].prFrom = lipgloss.Width(beforeFill) + fillW + 1
+		rows[0].prTo = rows[0].prFrom + prW
+	}
 	rows[1].text = margin + border.Render(edge.Left) + body + border.Render(edge.Right)
 	rows[2].text = margin + bottomBorder(edge, border, stage, boxW)
 
@@ -594,4 +621,33 @@ func sidePanelRepo(g agentGroup, w int) string {
 	repo := truncateTo(g.repo, w-2-lipgloss.Width(tag))
 
 	return padLine("  "+placeHdrStyle.Render(repo)+dimStyle.Render(tag), w)
+}
+
+// prMark is a session's PR as its box shows it: the text, its colour and the
+// link a click on it opens ("" when it isn't known).
+type prMark struct {
+	text string
+	st   lipgloss.Style
+	url  string
+}
+
+// sessionPRMark is the PR of a repo's branch as a box shows it: an open one in
+// the accent colour, as a click opens it, a draft in gray and a merged one in
+// green with an "m", so it can't be read as the green ✓ of a finished turn.
+// The zero prMark when the branch has no PR.
+func (m Model) sessionPRMark(repoName, branch string) prMark {
+	pr, ok := m.sessionPR(repoName, branch)
+	if !ok {
+		return prMark{}
+	}
+
+	mark := prMark{text: fmt.Sprintf("#%d", pr.Number), st: accentStyle, url: pr.URL}
+	switch pr.StateWord() {
+	case "merged":
+		mark.text, mark.st = "m"+mark.text, aheadStyle
+	case "draft":
+		mark.st = dimStyle
+	}
+
+	return mark
 }

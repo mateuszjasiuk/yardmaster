@@ -26,6 +26,10 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   mark goes when the agent starts the turn after your Enter, or on ctrl+c or Esc twice. The
   agent pane's top border shows `1 queued · waiting for your draft` in yellow, and `ym ctl list`
   shows `held`. A draft you abandon keeps the queue waiting until you clear it.
+- `list` shows a worktree's PR the way the session list does: `pr=#142`, `pr=#142 draft` or
+  `pr=#142 merged`. When it shows none because ym couldn't ask GitHub, it says why:
+  `pr=?loading` (just started), `pr=?offline`, `pr=?auth` (`gh` not logged in), `pr=?nogh` (`gh`
+  not installed) or `pr=?error` (anything else, such as a rate limit). No `pr=` field means no PR.
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)). It always starts a new conversation, also when a

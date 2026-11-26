@@ -97,12 +97,18 @@ type WorktreeInfo struct {
 	Held bool `json:"held,omitempty"`
 
 	// StackTotal is above zero for a branch in a gh stack: it sits at StackIndex
-	// of StackTotal, counted from the bottom. Stack (the number on GitHub) and PR
-	// stay zero until submitted.
+	// of StackTotal, counted from the bottom. Stack (the number on GitHub) stays
+	// zero until submitted.
 	Stack      int `json:"stack,omitempty"`
 	StackIndex int `json:"stack_index,omitempty"`
 	StackTotal int `json:"stack_total,omitempty"`
-	PR         int `json:"pr,omitempty"`
+
+	// PR is the branch's pull request, as the side panel shows it: open, or
+	// PRState "draft" or "merged". When the branch shows none, PRUnknown says
+	// why ym can't tell: "loading", "offline", "auth", "error" or "nogh".
+	PR        int    `json:"pr,omitempty"`
+	PRState   string `json:"pr_state,omitempty"`
+	PRUnknown string `json:"pr_unknown,omitempty"`
 
 	Ahead   int    `json:"ahead"`
 	Behind  int    `json:"behind"`

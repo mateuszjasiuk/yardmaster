@@ -384,8 +384,13 @@ func formatWorktree(wt ctl.WorktreeInfo) string {
 		}
 		b.WriteString(fmt.Sprintf("%d/%d", wt.StackIndex, wt.StackTotal))
 	}
-	if wt.PR > 0 {
+	switch {
+	case wt.PR > 0 && wt.PRState != "":
+		b.WriteString(fmt.Sprintf("  pr=#%d %s", wt.PR, wt.PRState))
+	case wt.PR > 0:
 		b.WriteString(fmt.Sprintf("  pr=#%d", wt.PR))
+	case wt.PRUnknown != "":
+		b.WriteString("  pr=?" + wt.PRUnknown)
 	}
 	if wt.Base != "" {
 		b.WriteString(fmt.Sprintf("  ahead=%d behind=%d (%s)", wt.Ahead, wt.Behind, wt.Base))

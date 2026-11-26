@@ -13,6 +13,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/ghstack"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
+	"github.com/mateuszjasiuk/yardmaster/internal/stack"
 )
 
 // sidePanelModel is a model with one open workspace on the terminal screen.
@@ -449,13 +450,13 @@ func TestSidePanelColoursEachThingByItsRole(t *testing.T) {
 func TestSidePanelSeenBoxHasABrightBorderUnlessActive(t *testing.T) {
 	seen := sidePanelBoxLook{seen: true, signSt: nameStyle, titleSt: identityStyle, bodySt: dimStyle}
 	bright := " " + lipgloss.NewStyle().Foreground(cFg).Render("╭─")
-	top := seen.render("claude", "wt", "", sidePanelRow{})[0].text
+	top := seen.render("claude", "wt", "", prMark{}, sidePanelRow{})[0].text
 	if !strings.HasPrefix(top, bright) {
 		t.Errorf("a seen box should have a bright border: %q", top)
 	}
 
 	seen.heavy = true
-	top = seen.render("claude", "wt", "", sidePanelRow{})[0].text
+	top = seen.render("claude", "wt", "", prMark{}, sidePanelRow{})[0].text
 	activeKeepsAccent := strings.HasPrefix(top, accentStyle.Render("▌")+accentStyle.Render("┏━"))
 	if !activeKeepsAccent {
 		t.Errorf("the active box keeps its accent border when seen: %q", top)
@@ -466,7 +467,7 @@ func TestSidePanelStackBoxShowsItsFlagColour(t *testing.T) {
 	flag := lipgloss.Color("#80CBC4")
 	g := agentGroup{worktree: "s1", flag: flag, members: []agentGroup{{}, {}}}
 
-	body := Model{}.stackBox(&g).look.render("⛁ s1", "2 worktrees", "", sidePanelRow{})[1].text
+	body := Model{}.stackBox(&g).look.render("⛁ s1", "2 worktrees", "", prMark{}, sidePanelRow{})[1].text
 	flagOnBody := strings.Contains(body, dimStyle.Foreground(flag).Render("2 worktrees"))
 	if !flagOnBody {
 		t.Errorf("a flagged stack's box should show the flag colour on its body: %q", body)
@@ -561,6 +562,62 @@ func TestSidePanelNamesTheAccountInsteadOfABackground(t *testing.T) {
 	for _, r := range m.sidePanelRows() {
 		if strings.Contains(r.text, "48;2;") {
 			t.Fatalf("panel rows should have no background: %q", r.text)
+		}
+	}
+}
+
+func TestSidePanelBoxShowsThePRInItsTopBorder(t *testing.T) {
+	look := sidePanelBoxLook{signSt: nameStyle, titleSt: identityStyle, bodySt: dimStyle}
+	pr := prMark{text: "#142", st: accentStyle, url: "https://github.com/me/app/pull/142"}
+
+	top := look.render("Squirtle", "wt", "", pr, sidePanelRow{})[0]
+	plain := ansi.Strip(top.text)
+
+	if lipgloss.Width(top.text) != sidePanelWidth {
+		t.Fatalf("the top border should stay %d wide, got %d: %q", sidePanelWidth, lipgloss.Width(top.text), plain)
+	}
+	if !strings.HasSuffix(plain, "─ #142 ─╮") || !strings.Contains(top.text, accentStyle.Render("#142")) {
+		t.Fatalf("the PR should sit near the end, spaced, in its colour: %q", plain)
+	}
+	runes := []rune(plain)
+	if got := string(runes[top.prFrom:top.prTo]); got != "#142" || top.prURL != pr.url {
+		t.Fatalf("the click range should cover the number, got %q (%d–%d) url %q", got, top.prFrom, top.prTo, top.prURL)
+	}
+}
+
+func TestSidePanelBoxDropsThePRBeforeCuttingTheName(t *testing.T) {
+	look := sidePanelBoxLook{sign: "!", mark: managerIcon, signSt: nameStyle, titleSt: identityStyle, bodySt: dimStyle}
+	pr := prMark{text: "#1366", st: accentStyle, url: "u"}
+
+	top := look.render("Crabominable 22", "wt", "", pr, sidePanelRow{})[0]
+	plain := ansi.Strip(top.text)
+
+	if strings.Contains(plain, "#1366") || !strings.Contains(plain, "Crabominable 22") || top.prURL != "" {
+		t.Fatalf("a long name should stay whole and the PR go: %q", plain)
+	}
+	if lipgloss.Width(top.text) != sidePanelWidth {
+		t.Fatalf("the top border should stay %d wide: %q", sidePanelWidth, plain)
+	}
+}
+
+func TestSessionPRMarkLooks(t *testing.T) {
+	m := prsModel("a")
+	m.sessionPRs = map[string]repoPRs{"a": {fetched: true, prs: map[string]stack.PRSummary{
+		"open":   {Number: 1, State: "OPEN", URL: "u1"},
+		"draft":  {Number: 2, State: "OPEN", Draft: true},
+		"merged": {Number: 3, State: "MERGED"},
+	}}}
+
+	cases := map[string]prMark{
+		"open":   {text: "#1", st: accentStyle, url: "u1"},
+		"draft":  {text: "#2", st: dimStyle},
+		"merged": {text: "m#3", st: aheadStyle},
+		"none":   {},
+	}
+	for branch, want := range cases {
+		got := m.sessionPRMark("a", branch)
+		if got.text != want.text || got.url != want.url || got.st.Render("x") != want.st.Render("x") {
+			t.Errorf("%s: got %+v, want %+v", branch, got, want)
 		}
 	}
 }
