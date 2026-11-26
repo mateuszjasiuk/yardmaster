@@ -220,6 +220,9 @@ type sidePanelBlock struct {
 	repoAbove *agentGroup
 	attn      attnLevel
 	active    bool
+	// joinsNext is set when the next box is in the same feature or gh stack;
+	// a line under the box's left corner then joins the two.
+	joinsNext bool
 }
 
 // height is how many rows the block takes: its lead rows, the box's three and
@@ -228,10 +231,14 @@ func (b sidePanelBlock) height() int {
 	return len(b.lead) + 4
 }
 
-// rows draws the block: its lead rows, then the box and a blank row, so the
-// boxes don't run into each other.
+// rows draws the block: its lead rows, then the box and a row after it, so the
+// boxes don't run into each other. That row is blank, or holds the line to the
+// next box of the same group.
 func (b sidePanelBlock) rows() []sidePanelRow {
 	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.context, b.target)...)
+	if b.joinsNext {
+		return append(rows, sidePanelRow{text: " " + barSep.Render("│") + strings.Repeat(" ", sidePanelWidth-2)})
+	}
 
 	return append(rows, sidePanelBlank)
 }
@@ -242,6 +249,7 @@ func (b sidePanelBlock) rows() []sidePanelRow {
 func (m Model) sidePanelBlocks() []sidePanelBlock {
 	groups := m.stripEntries()
 	var blocks []sidePanelBlock
+	var chains []string
 	for i := range groups {
 		g := &groups[i]
 		lead, showsRepo := m.sidePanelLeadRows(groups, i)
@@ -264,9 +272,28 @@ func (m Model) sidePanelBlocks() []sidePanelBlock {
 			}
 		}
 		blocks = append(blocks, boxes...)
+		for range boxes {
+			chains = append(chains, sidePanelChain(*g))
+		}
+	}
+	for i := range len(blocks) - 1 {
+		blocks[i].joinsNext = chains[i] != "" && chains[i] == chains[i+1]
 	}
 
 	return blocks
+}
+
+// sidePanelChain names the group a worktree's boxes are joined in: its feature,
+// or the gh stack you're in; "" for neither.
+func sidePanelChain(g agentGroup) string {
+	switch {
+	case g.feature != "":
+		return "feature " + g.feature
+	case inGhStack(g):
+		return "stack " + ghStackID(g)
+	}
+
+	return ""
 }
 
 // sidePanelLeadRows are the rows above the first box of groups[i]: the repo's
