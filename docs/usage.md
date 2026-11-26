@@ -106,7 +106,8 @@ program that exits before it draws anything leaves a red `claude exited before i
   the command palette); click elsewhere on a box to open that session. ym asks GitHub through
   `gh` once a minute and soon after an agent finishes a turn, in one light query per repo; it only
   counts PRs from your own repo's remotes, not other forks. When GitHub can't be reached it keeps
-  the last numbers; without `gh` or a GitHub remote it shows none. When the boxes don't fit, the
+  the last numbers. Without `gh`, only a gh stack branch shows a number, the one gh stack keeps
+  locally; without a GitHub remote, none shows. When the boxes don't fit, the
   list scrolls with the mouse wheel and
   always moves to show the active session when it changes. `↑ N more` and `↓ N more` count the
   boxes out of view, with how many of them wait for you (`!`) or are done (`✓`); a click on one
