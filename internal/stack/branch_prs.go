@@ -152,6 +152,12 @@ func BranchPRSummaries(dir string, branches []string) (map[string]PRSummary, err
 	}), nil
 }
 
+// ghSummaryPRsPerRef is how many PRs the light query reads per branch name. It
+// is more than the heavy query's ghPRsPerRef: forks' PRs with the same branch
+// name count here and are dropped afterwards, and with no checks per PR the
+// extra nodes cost little.
+const ghSummaryPRsPerRef = 10
+
 // ghSummaryQueryArgs builds the argv for one light query: per branch its newest
 // PRs, with only the fields a PRSummary and its checks need.
 func ghSummaryQueryArgs(slug ghRepo, branches []string) []string {
@@ -159,7 +165,7 @@ func ghSummaryQueryArgs(slug ghRepo, branches []string) []string {
 	b.WriteString("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){")
 	for i, branch := range branches {
 		fmt.Fprintf(&b, "r%d:pullRequests(headRefName:%s,first:%d,orderBy:{field:CREATED_AT,direction:DESC}){nodes{...pr}}",
-			i, strconv.Quote(branch), ghPRsPerRef)
+			i, strconv.Quote(branch), ghSummaryPRsPerRef)
 	}
 	b.WriteString("}}fragment pr on PullRequest{number url state isDraft headRefName headRefOid headRepository{nameWithOwner}}")
 
@@ -238,7 +244,11 @@ func classifyLookup(msg, host string) LookupFailure {
 	case containsAny(msg, "no git remotes found", "Could not resolve to a Repository", "HTTP 404",
 		"none of the git remotes configured for this repository point to a known GitHub host"):
 		return FailNotGitHub
-	case containsAny(msg, "HTTP 401", "Bad credentials", "gh auth login", "authentication"):
+	case containsAny(msg, "HTTP 401", "Bad credentials"):
+		return FailAuth
+	case containsAny(msg, "gh auth login", "authentication"):
+		// gh has no login for this host: on a host that isn't github.com it is
+		// most likely not GitHub at all.
 		if host != "" && host != "github.com" {
 			return FailNotGitHub
 		}

@@ -61,6 +61,7 @@ func TestClassifyLookup(t *testing.T) {
 		{"gh repo view: no git remotes found", "", FailNotGitHub},
 		{"gh api graphql: GraphQL: Could not resolve to a Repository with the name 'me/app'.", "github.com", FailNotGitHub},
 		{"gh api graphql: HTTP 401: Bad credentials", "github.com", FailAuth},
+		{"gh api graphql: HTTP 401: Bad credentials", "ghe.example.com", FailAuth},
 		{"gh api graphql: To get started with GitHub CLI, please run:  gh auth login", "gitlab.com", FailNotGitHub},
 		{"gh api graphql: error connecting to api.github.com", "github.com", FailOffline},
 		{"gh api graphql: signal: killed", "github.com", FailOffline},

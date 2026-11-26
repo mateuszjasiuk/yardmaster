@@ -66,7 +66,7 @@ func TestBranchPRSummaries(t *testing.T) {
 		}
 	}
 	args, _ := os.ReadFile(argsFile)
-	for _, part := range []string{"owner=me", "name=app", `headRefName:"reused"`, "headRepository{nameWithOwner}"} {
+	for _, part := range []string{"owner=me", "name=app", `headRefName:"reused",first:10`, "headRepository{nameWithOwner}"} {
 		if !strings.Contains(string(args), part) {
 			t.Errorf("gh args miss %q: %s", part, args)
 		}
@@ -122,4 +122,21 @@ func fakeGH(t *testing.T, out string, code int) string {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	return argsFile
+}
+
+// TestRunGHKeepsASuccessWhoseChildHoldsStdout checks that gh exiting 0 while a
+// child of it still holds stdout open counts as a success, not a failure.
+func TestRunGHKeepsASuccessWhoseChildHoldsStdout(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho ok\nsleep 3 &\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	out, err := runGH(t.TempDir(), "api", "graphql")
+
+	if err != nil || strings.TrimSpace(out) != "ok" {
+		t.Fatalf("want ok, got %q, %v", out, err)
+	}
 }
