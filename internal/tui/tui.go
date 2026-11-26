@@ -362,6 +362,12 @@ type Model struct {
 	ghPopup *ghStackPopup
 	// ghPRs is what GitHub last said about each stack's PRs, by stack.
 	ghPRs map[string]ghPRFetch
+	// sessionPRs is what GitHub last said about each repo's worktree branch
+	// PRs, by repo; sessionPRsWaking is set while a floor wake-up is armed.
+	// prLookup is stack.BranchPRSummaries, injected so tests stub it.
+	sessionPRs       map[string]repoPRs
+	sessionPRsWaking bool
+	prLookup         func(dir string, branches []string) (map[string]stack.PRSummary, error)
 
 	screen     screen
 	current    *workspaceRef
@@ -696,6 +702,7 @@ func New(ctrl *Controller, mgr *session.Manager) Model {
 		drafts:          map[*session.Session]draft{},
 		stackInfo:       map[string]stackEntry{},
 		stackFetch:      stack.Status,
+		prLookup:        stack.BranchPRSummaries,
 		stackSubmit:     stack.Submit,
 		stackRestack:    stack.Restack,
 		stackReuse:      stack.Reuse,
@@ -947,7 +954,8 @@ func (m Model) Init() tea.Cmd {
 	if m.screen == screenSetup {
 		return tea.Batch(textinput.Blink, m.repaintCmd())
 	}
-	cmds := []tea.Cmd{m.loadCmd(), textinput.Blink, m.repaintCmd(), m.watchCtl(), tea.RequestTerminalVersion}
+	cmds := []tea.Cmd{m.loadCmd(), textinput.Blink, m.repaintCmd(), m.watchCtl(), tea.RequestTerminalVersion,
+		scheduleSessionPRsTick()}
 	if m.claudeEnabled() {
 		cmds = append(cmds, m.pollStatusCmd())
 	}
@@ -1462,12 +1470,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if firstLoad && m.ctrl.RestoreSessions() {
 			m, restore = m.restoreSessions()
 		}
+		var prs tea.Cmd
 		if firstLoad {
 			m, newFocus = m.focusNewWhenNothingIsActive()
+			m.wantSessionPRs(nil, false)
+			prs = m.startSessionPRFetches()
 		}
 		// Refresh the deck's stack cache for the active worktrees, respecting the
 		// freshness window (the deck's `r` re-kicks with force).
-		return m, tea.Batch(append(m.kickStackFetches(false), restore, newFocus, m.refreshGhStacksCmd())...)
+		return m, tea.Batch(append(m.kickStackFetches(false), restore, newFocus, m.refreshGhStacksCmd(), prs)...)
 
 	case loadingTickMsg:
 		// The restore can only move on and end here: its panes' first draws
@@ -1638,7 +1649,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.agentPrevStatus[pid] = status.Status
 			}
-			return m, nil
+			return m, m.startSessionPRFetches()
 		}
 		key, path, ok := m.agentLocation(msg.session)
 		if !ok {
@@ -1709,7 +1720,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyProviderTransition(pid, key, previous.Status, status)
 			m.agentStatus[pid] = status
 			m.agentPrevStatus[pid] = status.Status
-			cmds = append(cmds, m.deliverQueued())
+			cmds = append(cmds, m.deliverQueued(), m.startSessionPRFetches())
 		}
 		return m, tea.Batch(cmds...)
 
@@ -1726,6 +1737,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ghPRsMsg:
 		m = m.applyGhPRs(msg)
 		return m, nil
+
+	case sessionPRsMsg:
+		m.applySessionPRs(msg)
+		return m, m.startSessionPRFetches()
+
+	case sessionPRsTickMsg:
+		m.wantSessionPRs(nil, false)
+		return m, tea.Batch(m.startSessionPRFetches(), scheduleSessionPRsTick())
+
+	case sessionPRsWakeMsg:
+		m.sessionPRsWaking = false
+		return m, m.startSessionPRFetches()
 
 	case statusExpireMsg:
 		// Ignore a tick left over from a flash that a newer one has since
@@ -1790,6 +1813,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				prev := m.agentPrevStatus[pid]
 				if prev != "busy" || (st.Status != "idle" && st.Status != "waiting") {
 					continue
+				}
+				// A finished turn may have opened or merged a PR.
+				if key, ok := m.pathToKey(st.Cwd); ok {
+					m.wantSessionPRsAt(key)
 				}
 				// Skip the bell if the user is already watching this agent; the
 				// finished turn still waits on them.
@@ -1872,7 +1899,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Fresh statuses may have freed an agent for its next queued message.
 		// deliverQueued pops the queue, so it runs before m is returned.
 		deliver := m.deliverQueued()
-		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, rename)
+		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, rename, m.startSessionPRFetches())
 
 	case usageTickMsg:
 		if !m.usageEnabled() {
@@ -2159,6 +2186,8 @@ func (m *Model) applyProviderTransition(pid int, key, previous string, status Ag
 	if previous != "busy" || (status.Status != "idle" && status.Status != "waiting") {
 		return
 	}
+	// A finished turn may have opened or merged a PR.
+	m.wantSessionPRsAt(key)
 	if m.watchingAgent(pid) {
 		if status.Status == "idle" {
 			m.recordAttention(pid, attnSeen, key, status.StartedAt)
@@ -3182,7 +3211,8 @@ func (m Model) paletteCommands() []paletteCmd {
 	cmds = append(cmds,
 		paletteCmd{title: "refresh deck", hint: "r", run: func(m Model) (tea.Model, tea.Cmd) {
 			cmds := m.kickStackFetches(true)
-			cmds = append(cmds, m.loadCmd())
+			m.wantSessionPRs(nil, true)
+			cmds = append(cmds, m.loadCmd(), m.startSessionPRFetches())
 			return m, tea.Batch(cmds...)
 		}},
 		paletteCmd{title: "help", hint: m.keys.Help, run: func(m Model) (tea.Model, tea.Cmd) {
@@ -4966,7 +4996,8 @@ func (m Model) handleActiveKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Re-kick the stack cache too, ignoring the freshness window, so an
 		// explicit refresh reflects fresh gh/git state alongside the deck reload.
 		cmds := m.kickStackFetches(true)
-		cmds = append(cmds, m.loadCmd())
+		m.wantSessionPRs(nil, true)
+		cmds = append(cmds, m.loadCmd(), m.startSessionPRFetches())
 		return m, tea.Batch(cmds...)
 	case "enter":
 		if it, ok := m.selectedActive(); ok {
