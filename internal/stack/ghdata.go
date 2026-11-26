@@ -51,7 +51,10 @@ type ghPR struct {
 	ReviewDecision string `json:"reviewDecision"`
 	Mergeable      string `json:"mergeable"`
 	MergedAt       string `json:"mergedAt"`
-	Commits        struct {
+	HeadRepository struct {
+		NameWithOwner string `json:"nameWithOwner"`
+	} `json:"headRepository"`
+	Commits struct {
 		Nodes []struct {
 			Commit struct {
 				StatusCheckRollup struct {
@@ -783,6 +786,9 @@ func runGH(dir string, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	cmd.Dir = dir
+	// Without it, a child of gh that keeps stdout open makes Run wait forever,
+	// even after the timeout killed gh itself.
+	cmd.WaitDelay = time.Second
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
