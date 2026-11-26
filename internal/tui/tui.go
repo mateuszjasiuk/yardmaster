@@ -1148,6 +1148,8 @@ func sessionUsageWindow(snap usage.Snapshot) *usage.Window {
 // change. An invalid value is ignored.
 var statusPollOverride = parseStatusPoll(os.Getenv("YM_STATUS_POLL"))
 
+// parseStatusPoll reads YM_STATUS_POLL's value; 0 for an empty, invalid or
+// non-positive one.
 func parseStatusPoll(s string) time.Duration {
 	d, err := time.ParseDuration(s)
 	if err != nil || d <= 0 {

@@ -85,83 +85,14 @@ type Term struct {
 // socket answers.
 func Start(t *testing.T) *Term {
 	t.Helper()
-
-	// A short folder under /tmp: the socket path must stay under ~100 bytes,
-	// and macOS temp folders are long.
-	root, err := os.MkdirTemp("/tmp", "yme2e-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	dirs := map[string]string{}
-	for _, name := range []string{"home", "state", "config", "fake", "stubs", "repos/repo"} {
-		dirs[name] = filepath.Join(root, name)
-		if err := os.MkdirAll(dirs[name], 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Programs ym may run that must not reach the real machine: the macOS
-	// keychain holds the real Claude token (the usage gauge reads it), gh and
-	// codex talk to real accounts.
-	for _, name := range []string{"security", "gh", "codex"} {
-		writeFile(t, filepath.Join(dirs["stubs"], name), "#!/bin/sh\nexit 1\n", 0o755)
-	}
-
-	term := &Term{t: t, fakeDir: dirs["fake"], exited: make(chan struct{})}
-	term.env = []string{
-		"PATH=" + dirs["stubs"] + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
-		"HOME=" + dirs["home"],
-		"XDG_CONFIG_HOME=" + dirs["config"],
-		"XDG_STATE_HOME=" + dirs["state"],
-		"YM_CONFIG=" + filepath.Join(root, "config.toml"),
-		"YM_STATUS_POLL=100ms",
-		"FAKECLAUDE_DIR=" + dirs["fake"],
-		"SHELL=/bin/sh",
-		"TERM=xterm-256color",
-		"COLORTERM=truecolor",
-		"LANG=en_US.UTF-8",
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=e2e", "GIT_AUTHOR_EMAIL=e2e@example.com",
-		"GIT_COMMITTER_NAME=e2e", "GIT_COMMITTER_EMAIL=e2e@example.com",
-	}
+	dirs := makeDirs(t)
+	writeStubs(t, dirs["stubs"])
+	term := &Term{t: t, fakeDir: dirs["fake"], env: testEnv(dirs), exited: make(chan struct{})}
 	term.git(dirs["repos/repo"], "init", "-q", "-b", "main")
 	term.git(dirs["repos/repo"], "commit", "-q", "--allow-empty", "-m", "start")
-	writeFile(t, filepath.Join(root, "config.toml"), fmt.Sprintf(`root = %q
-editor = "/bin/sh"
-shell = "/bin/sh"
-agent_names = ["Alpha"]
+	writeConfig(t, dirs)
 
-[agents]
-enabled = ["claude"]
-default = "claude"
-
-[agents.claude]
-command = %q
-
-[display]
-pane_boxes = true
-
-[plasma]
-width = 0
-`, filepath.Join(root, "repos"), bins.fake), 0o644)
-
-	term.cmd = exec.Command(bins.ym)
-	term.cmd.Env = term.env
-	term.cmd.Dir = dirs["home"]
-	term.pty, err = pty.StartWithSize(term.cmd, &pty.Winsize{Rows: rows, Cols: cols})
-	if err != nil {
-		t.Fatal(err)
-	}
-	term.socket = filepath.Join(dirs["state"], "ym", fmt.Sprintf("ym-%d.sock", term.cmd.Process.Pid))
-	term.emu = vt.NewSafeEmulator(cols, rows)
-	go term.pumpOutput()
-	// ym asks the terminal questions at start (its version, colours); vt
-	// writes the answers here, and they must reach ym or the pipe fills up.
-	go func() { _, _ = io.Copy(term.pty, term.emu) }()
-	t.Cleanup(term.stop)
-
+	term.startYm(dirs)
 	term.WaitUntil("ym's socket answers", func() bool {
 		_, err := ctl.Call(term.socket, ctl.Request{Op: ctl.OpList})
 		return err == nil
@@ -177,7 +108,8 @@ func (term *Term) Spawn(name string) *Agent {
 	term.t.Helper()
 	term.WaitUntil("ym ctl spawn repo "+name, func() bool {
 		out, err := term.ctl("spawn", "repo", name)
-		if err != nil && !strings.Contains(out, "no repo") {
+		stillScanning := strings.Contains(out, "no repo")
+		if err != nil && !stillScanning {
 			term.t.Fatalf("ym ctl spawn repo %s: %v\n%s", name, err, out)
 		}
 		return err == nil
@@ -346,25 +278,6 @@ type Agent struct {
 	Pid      int
 }
 
-// agent waits until ym lists the agent labelled label in the worktree, with a
-// status ym has polled, and returns it.
-func (term *Term) agent(worktree, label string) *Agent {
-	term.t.Helper()
-	a := &Agent{term: term, worktree: worktree, Label: label}
-	term.WaitWorktree(worktree, label+" polled", func(wt ctl.WorktreeInfo) bool {
-		i := slices.IndexFunc(wt.Agents, func(info ctl.AgentInfo) bool {
-			return info.Label == label && info.Pid != 0 && info.Status != ""
-		})
-		if i < 0 {
-			return false
-		}
-		a.Pid = wt.Agents[i].Pid
-		return true
-	})
-
-	return a
-}
-
 // Idle ends the agent's turn, and waits until ym sees it.
 func (a *Agent) Idle() {
 	a.term.t.Helper()
@@ -416,9 +329,127 @@ func (a *Agent) WaitLog(lines ...string) {
 // WaitBox waits until the agent's input box holds exactly text.
 func (a *Agent) WaitBox(text string) {
 	a.term.t.Helper()
-	a.term.WaitUntil(fmt.Sprintf("%s's box = %q", a.Label, text), func() bool {
+	a.term.WaitUntil(fmt.Sprintf("%s's input box = %q", a.Label, text), func() bool {
 		return a.Box() == text
 	})
+}
+
+// makeDirs creates the test's folders in a fresh temp folder; the map's
+// keys are the folder names, and "root" is the temp folder itself.
+func makeDirs(t *testing.T) map[string]string {
+	t.Helper()
+	// A short folder under /tmp: the socket path must stay under ~100 bytes,
+	// and macOS temp folders are long.
+	root, err := os.MkdirTemp("/tmp", "yme2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+
+	dirs := map[string]string{"root": root}
+	for _, name := range []string{"home", "state", "config", "fake", "stubs", "repos/repo"} {
+		dirs[name] = filepath.Join(root, name)
+		if err := os.MkdirAll(dirs[name], 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dirs
+}
+
+// writeStubs puts failing stand-ins for programs ym may run that must not
+// reach the real machine: the macOS keychain holds the real Claude token (the
+// usage gauge reads it), gh and codex talk to real accounts.
+func writeStubs(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range []string{"security", "gh", "codex"} {
+		writeFile(t, filepath.Join(dir, name), "#!/bin/sh\nexit 1\n", 0o755)
+	}
+}
+
+// testEnv is ym's whole environment: nothing comes from the user's own.
+func testEnv(dirs map[string]string) []string {
+	return []string{
+		"PATH=" + dirs["stubs"] + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+		"HOME=" + dirs["home"],
+		"XDG_CONFIG_HOME=" + dirs["config"],
+		"XDG_STATE_HOME=" + dirs["state"],
+		"YM_CONFIG=" + filepath.Join(dirs["root"], "config.toml"),
+		"YM_STATUS_POLL=100ms",
+		"FAKECLAUDE_DIR=" + dirs["fake"],
+		"SHELL=/bin/sh",
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"LANG=en_US.UTF-8",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=e2e", "GIT_AUTHOR_EMAIL=e2e@example.com",
+		"GIT_COMMITTER_NAME=e2e", "GIT_COMMITTER_EMAIL=e2e@example.com",
+	}
+}
+
+// writeConfig writes ym's config: the repos folder, /bin/sh as editor and
+// shell, and the fake as the only agent.
+func writeConfig(t *testing.T, dirs map[string]string) {
+	t.Helper()
+	writeFile(t, filepath.Join(dirs["root"], "config.toml"), fmt.Sprintf(`root = %q
+editor = "/bin/sh"
+shell = "/bin/sh"
+agent_names = ["Alpha"]
+
+[agents]
+enabled = ["claude"]
+default = "claude"
+
+[agents.claude]
+command = %q
+
+[display]
+pane_boxes = true
+
+[plasma]
+width = 0
+`, filepath.Join(dirs["root"], "repos"), bins.fake), 0o644)
+}
+
+// startYm runs ym in a pty and feeds its output to the screen.
+func (term *Term) startYm(dirs map[string]string) {
+	term.t.Helper()
+	term.cmd = exec.Command(bins.ym)
+	term.cmd.Env = term.env
+	term.cmd.Dir = dirs["home"]
+	var err error
+	term.pty, err = pty.StartWithSize(term.cmd, &pty.Winsize{Rows: rows, Cols: cols})
+	if err != nil {
+		term.t.Fatal(err)
+	}
+
+	term.socket = filepath.Join(dirs["state"], "ym", fmt.Sprintf("ym-%d.sock", term.cmd.Process.Pid))
+	term.emu = vt.NewSafeEmulator(cols, rows)
+	go term.pumpOutput()
+	// ym asks the terminal questions at start (its version, colours); vt
+	// writes the answers here, and they must reach ym or the pipe fills up.
+	go func() { _, _ = io.Copy(term.pty, term.emu) }()
+	term.t.Cleanup(term.stop)
+}
+
+// agent waits until ym lists the agent labelled label in the worktree, with a
+// status ym has polled, and returns it.
+func (term *Term) agent(worktree, label string) *Agent {
+	term.t.Helper()
+	a := &Agent{term: term, worktree: worktree, Label: label}
+	term.WaitWorktree(worktree, label+" polled", func(wt ctl.WorktreeInfo) bool {
+		i := slices.IndexFunc(wt.Agents, func(info ctl.AgentInfo) bool {
+			return info.Label == label && info.Pid != 0 && info.Status != ""
+		})
+		if i < 0 {
+			return false
+		}
+		a.Pid = wt.Agents[i].Pid
+		return true
+	})
+
+	return a
 }
 
 // setStatus rewrites the fake's status file in one rename, as the fake does,
@@ -460,7 +491,12 @@ func (term *Term) findWorktree(key string) (ctl.WorktreeInfo, bool) {
 	term.t.Helper()
 	resp, err := ctl.Call(term.socket, ctl.Request{Op: ctl.OpList})
 	if err != nil {
-		term.t.Fatalf("ym ctl list: %v", err)
+		select {
+		case <-term.exited:
+			term.t.Fatalf("ym exited\n%s", term.report())
+		default:
+		}
+		term.t.Fatalf("list over ym's socket: %v\n%s", err, term.report())
 	}
 
 	i := slices.IndexFunc(resp.Worktrees, func(wt ctl.WorktreeInfo) bool { return wt.Key == key })
@@ -523,18 +559,16 @@ func (term *Term) polls() int {
 }
 
 // report is what a failed wait prints: the screen and each fake agent's log
-// and box.
+// and input box.
 func (term *Term) report() string {
 	var b strings.Builder
 	b.WriteString("--- screen ---\n" + term.Screen() + "\n")
-	logs, _ := filepath.Glob(filepath.Join(term.fakeDir, "*.log"))
-	for _, p := range logs {
-		if filepath.Base(p) == "polls.log" {
-			continue
-		}
-		data, _ := os.ReadFile(p)
-		box, _ := os.ReadFile(strings.TrimSuffix(p, ".log") + ".box")
-		fmt.Fprintf(&b, "--- fake %s ---\n%sbox: %q\n", filepath.Base(p), data, box)
+	statuses, _ := filepath.Glob(filepath.Join(term.fakeDir, "*.json"))
+	for _, p := range statuses {
+		agent := strings.TrimSuffix(p, ".json")
+		log, _ := os.ReadFile(agent + ".log")
+		box, _ := os.ReadFile(agent + ".box")
+		fmt.Fprintf(&b, "--- fake %s ---\n%sinput box: %q\n", filepath.Base(agent), log, box)
 	}
 
 	return b.String()
@@ -560,7 +594,8 @@ func (term *Term) textInColor(text string, want color.Color) bool {
 			continue
 		}
 		col := utf8.RuneCountInString(line[:x])
-		if cellsColored(screen, col, y, utf8.RuneCountInString(text), want) {
+		colored := cellsColored(screen, col, y, utf8.RuneCountInString(text), want)
+		if colored {
 			return true
 		}
 	}

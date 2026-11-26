@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 // A queued `ym ctl send` waits while the user has a draft in the agent's
 // input box (docs/ctl.md).
 
+// heldSign is what the agent pane's top border shows while one message is
+// held.
 const heldSign = "1 queued · waiting for your draft"
 
 // The reply says the message is held, and the agent pane shows the sign.
@@ -36,6 +39,7 @@ func TestEnterSendsTheDraftThenTheQueue(t *testing.T) {
 	alpha.WaitLog(`got: "fix the"`)
 	alpha.WaitStatus("busy")
 	term.WaitGone(heldSign)
+	assertQueuedDuringTurn(t, term, alpha, `got: "fix the"`)
 	alpha.Idle()
 
 	alpha.WaitLog(`got: "fix the"`, `got: "hi"`)
@@ -98,6 +102,7 @@ func TestFilePickKeepsTheHold(t *testing.T) {
 
 	term.Press("enter")
 	alpha.WaitStatus("busy")
+	assertQueuedDuringTurn(t, term, alpha, `got: "@ma fix"`)
 	alpha.Idle()
 	alpha.WaitLog(`got: "@ma fix"`, `got: "hi"`)
 }
@@ -119,12 +124,13 @@ func TestTypingWhileBusyDoesNotMixMessages(t *testing.T) {
 	term.Type("first")
 	term.Press("enter")
 	alpha.WaitStatus("busy")
-	assertReply(t, send(term, "hi"), "delivered when the agent is idle")
 
+	assertReply(t, send(term, "hi"), "delivered when the agent is idle")
 	term.Type("second")
 	alpha.WaitBox("second")
 	term.Press("enter")
 	alpha.WaitLog(`got: "first"`, `got: "second"`)
+	assertQueuedDuringTurn(t, term, alpha, `got: "first"`, `got: "second"`)
 	alpha.Idle()
 
 	alpha.WaitLog(`got: "first"`, `got: "second"`, `got: "hi"`)
@@ -189,12 +195,7 @@ func TestDraftInAnotherAgentDoesNotHold(t *testing.T) {
 	assertReply(t, send(term, "hi"), "sent to")
 
 	second.WaitLog(`got: "hi"`)
-	if got := alpha.Box(); got != "fix the" {
-		t.Errorf("%s's box = %q, want the draft untouched", alpha.Label, got)
-	}
-	if got := alpha.Log(); len(got) != 0 {
-		t.Errorf("%s got %q, want nothing", alpha.Label, got)
-	}
+	assertUntouched(t, alpha, "fix the")
 }
 
 func TestPasteIsADraft(t *testing.T) {
@@ -213,6 +214,7 @@ func TestTypingInTheTerminalDoesNotHold(t *testing.T) {
 	term.Press("alt+3")
 	term.WaitFor("alt+x close") // the terminal's key hints
 	term.Type("echo")
+	term.WaitFor("echo")
 
 	assertReply(t, send(term, "hi"), "sent to")
 
@@ -271,8 +273,8 @@ func assertReply(t *testing.T, reply, want string) {
 }
 
 // assertHeld gives ym two status polls to deliver, then checks that nothing
-// went out: ym still lists n held messages, the agent's box still holds the
-// draft, and the agent received nothing.
+// went out: ym still lists n held messages, the agent's input box still holds
+// the draft, and the agent received nothing.
 func assertHeld(t *testing.T, term *Term, a *Agent, n int, box string) {
 	t.Helper()
 	term.WaitPolls(2)
@@ -281,8 +283,30 @@ func assertHeld(t *testing.T, term *Term, a *Agent, n int, box string) {
 	if wt.Queued != n || !wt.Held {
 		t.Errorf("ym ctl list: queued=%d held=%v, want queued=%d held\n%s", wt.Queued, wt.Held, n, term.report())
 	}
+	assertUntouched(t, a, box)
+}
+
+// assertQueuedDuringTurn gives ym two status polls while the agent is busy,
+// then checks that "hi" is still queued and the agent received only log.
+func assertQueuedDuringTurn(t *testing.T, term *Term, a *Agent, log ...string) {
+	t.Helper()
+	term.WaitPolls(2)
+
+	wt := term.Worktree("repo/e2e")
+	if wt.Queued != 1 {
+		t.Errorf("ym ctl list: queued=%d, want 1 during the turn\n%s", wt.Queued, term.report())
+	}
+	if got := a.Log(); !slices.Equal(got, log) {
+		t.Errorf("%s got %q during the turn, want %q", a.Label, got, log)
+	}
+}
+
+// assertUntouched checks that the agent's input box holds exactly box and the
+// agent received nothing.
+func assertUntouched(t *testing.T, a *Agent, box string) {
+	t.Helper()
 	if got := a.Box(); got != box {
-		t.Errorf("%s's box = %q, want %q", a.Label, got, box)
+		t.Errorf("%s's input box = %q, want %q", a.Label, got, box)
 	}
 	if got := a.Log(); len(got) != 0 {
 		t.Errorf("%s got %q, want nothing", a.Label, got)

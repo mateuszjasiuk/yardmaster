@@ -63,6 +63,10 @@ Wait for something ym does; never sleep and hope. Three rules keep tests stable:
   fact.** `term.WaitPolls(2)`, then for example "ym still lists the message as queued".
 - **Check exact values:** `a.WaitBox("fix the")`, `a.WaitLog(...)` with every line in order.
 
+Keys sent one by one can reach the fake in one read. It reads Esc followed by any byte as alt+key
+and ignores both, so after `Press("esc")` wait for something (or ~100 ms) before the next key.
+It also handles ASCII typing only, and pastes of a few KB at most.
+
 ```go
 func TestSendWhileTypingIsHeld(t *testing.T) {
 	term, alpha := openAgent(t)

@@ -115,7 +115,8 @@ type agent struct {
 func runAgent(dir string, args []string) error {
 	a := &agent{dir: dir, pid: os.Getpid(), name: flagValue(args, "-n")}
 	cwd, _ := os.Getwd()
-	if err := a.writeStatus(Status{Cwd: cwd, Name: a.name, Status: "idle", StartedAt: time.Now().UnixMilli()}); err != nil {
+	start := Status{Cwd: cwd, Name: a.name, Status: "idle", StartedAt: time.Now().UnixMilli()}
+	if err := a.writeStatus(start); err != nil {
 		return err
 	}
 	defer os.Remove(a.statusPath())
@@ -180,9 +181,12 @@ func (a *agent) handleKey(b []byte) int {
 	waiting := a.status().Status == "waiting"
 	switch {
 	case b[0] == 0x1b && len(b) > 1 && b[1] == 0x1b:
-		// Two Esc in one read: a fast double Esc.
+		// Two Esc in one read: a fast double Esc. On a prompt the first
+		// one already stops it.
 		a.esc(waiting)
-		a.esc(waiting)
+		if !waiting {
+			a.esc(waiting)
+		}
 		return 2
 	case b[0] == 0x1b && len(b) > 1 && (b[1] == '[' || b[1] == 'O'):
 		return csiLength(b) // arrows and other keys: ignored
@@ -232,7 +236,8 @@ func (a *agent) enter() {
 		return
 	}
 	lastWord := a.box[strings.LastIndex(a.box, " ")+1:]
-	if strings.HasPrefix(lastWord, "@") {
+	fileMenuOpen := strings.HasPrefix(lastWord, "@")
+	if fileMenuOpen {
 		a.box += " "
 		return
 	}
