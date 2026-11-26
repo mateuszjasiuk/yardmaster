@@ -170,3 +170,21 @@ func TestFormatFeatureAndMembership(t *testing.T) {
 		t.Fatalf("the manager should be marked: %q", line)
 	}
 }
+
+func TestFormatWorktreeShowsThePR(t *testing.T) {
+	cases := map[string]ctl.WorktreeInfo{
+		"  pr=#142  ":        {Key: "r/a", PR: 142},
+		"  pr=#142 draft  ":  {Key: "r/a", PR: 142, PRState: "draft"},
+		"  pr=#142 merged  ": {Key: "r/a", PR: 142, PRState: "merged"},
+		"  pr=?offline  ":    {Key: "r/a", PRUnknown: "offline"},
+	}
+	for want, wt := range cases {
+		if got := formatWorktree(wt) + "  "; !strings.Contains(got, want) {
+			t.Errorf("want %q in %q", want, got)
+		}
+	}
+
+	if got := formatWorktree(ctl.WorktreeInfo{Key: "r/a"}); strings.Contains(got, "pr=") {
+		t.Errorf("no PR should print no pr= field: %q", got)
+	}
+}

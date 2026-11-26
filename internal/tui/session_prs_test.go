@@ -143,3 +143,34 @@ func TestPaletteOpensASessionPR(t *testing.T) {
 		t.Fatal("the palette should offer the worktree's PR")
 	}
 }
+
+func TestCtlPR(t *testing.T) {
+	m := prsModel("a", "b", "c")
+	m.sessionPRs = map[string]repoPRs{
+		"a": {fetched: true, prs: map[string]stack.PRSummary{
+			"open": {Number: 1, State: "OPEN"}, "draft": {Number: 2, State: "OPEN", Draft: true}, "merged": {Number: 3, State: "MERGED"},
+		}},
+		"b": {fetched: true, failure: stack.FailAuth},
+		"c": {fetched: true, failure: stack.FailNotGitHub, stopped: true},
+	}
+
+	type want struct {
+		number         int
+		state, unknown string
+	}
+	cases := map[[2]string]want{
+		{"a", "open"}:   {1, "", ""},
+		{"a", "draft"}:  {2, "draft", ""},
+		{"a", "merged"}: {3, "merged", ""},
+		{"a", "none"}:   {0, "", ""},
+		{"b", "feat"}:   {0, "", "auth"},
+		{"c", "feat"}:   {0, "", ""},
+		{"d", "feat"}:   {0, "", "loading"},
+	}
+	for at, w := range cases {
+		n, state, unknown := m.ctlPR(at[0], at[1])
+		if (want{n, state, unknown}) != w {
+			t.Errorf("%v: got %d %q %q, want %+v", at, n, state, unknown, w)
+		}
+	}
+}

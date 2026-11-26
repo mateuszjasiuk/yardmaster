@@ -212,3 +212,30 @@ func groupBranches(g Group) []string {
 
 	return branches
 }
+
+// ctlPR is a branch's PR for `ym ctl list`: its number and state word ("draft",
+// "merged", "" when open), or, when it shows none, why ym can't tell yet. A
+// repo that isn't on GitHub has no PRs, so it gives no reason.
+func (m Model) ctlPR(repoName, branch string) (number int, state, unknown string) {
+	if pr, ok := m.sessionPR(repoName, branch); ok {
+		switch {
+		case pr.State == "MERGED":
+			state = "merged"
+		case pr.Draft:
+			state = "draft"
+		}
+		return pr.Number, state, ""
+	}
+
+	e := m.sessionPRs[repoName]
+	switch {
+	case branch == "", e.failure == stack.FailNotGitHub:
+		return 0, "", ""
+	case e.failure != "":
+		return 0, "", string(e.failure)
+	case !e.fetched:
+		return 0, "", "loading"
+	}
+
+	return 0, "", ""
+}
