@@ -108,8 +108,12 @@ func TestSessionPRFailures(t *testing.T) {
 	m.wantSessionPRs(nil, true)
 	m.startSessionPRFetches()
 
-	if m.sessionPRs["a"].loading {
-		t.Fatal("gh missing should stop asking for the repo")
+	if a := m.sessionPRs["a"]; a.loading || a.pending {
+		t.Fatalf("gh missing should stop asking for the repo, and not leave it pending: %+v", a)
+	}
+	m.wantSessionPRsForWorktree("~/config")
+	if _, ok := m.sessionPRs["~"]; ok {
+		t.Fatal("a repo that isn't on the deck should not be marked")
 	}
 	if pr, ok := m.sessionPR("a", "feat"); !ok || pr.Number != 5 {
 		t.Fatalf("gh missing should fall back to the gh stack number, got %+v %v", pr, ok)

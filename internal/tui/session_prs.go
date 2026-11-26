@@ -98,15 +98,23 @@ func (m Model) worktreeBranch(key string) string {
 // deck. force skips the min gap (the deck's `r`). startSessionPRFetches runs
 // them.
 func (m *Model) wantSessionPRs(repos []string, force bool) {
+	onDeck := map[string]bool{}
+	var deck []string
+	for _, g := range m.groups {
+		onDeck[g.Repo.Name] = true
+		deck = append(deck, g.Repo.Name)
+	}
 	if repos == nil {
-		for _, g := range m.groups {
-			repos = append(repos, g.Repo.Name)
-		}
+		repos = deck
 	}
 
 	m.cloneSessionPRs()
 	for _, name := range repos {
 		e := m.sessionPRs[name]
+		// A repo ym never asks again would stay pending for good.
+		if !onDeck[name] || e.failure.Final() {
+			continue
+		}
 		e.pending, e.forced = true, e.forced || force
 		m.sessionPRs[name] = e
 	}

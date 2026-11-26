@@ -192,14 +192,13 @@ func (m Model) sidePanelRows() []sidePanelRow {
 // sidePanelRow is one row of the side panel. On a box's rows, agent is the
 // session the box opens, or group the collapsed gh stack; both are nil on other
 // rows. scroll is how many boxes a click on the row scrolls: a page back on
-// "↑ N more", a page on "↓ N more", 0 elsewhere.
+// "↑ N more", a page on "↓ N more", 0 elsewhere. prURL is the PR a click on
+// columns prFrom to prTo (not included) opens instead of the session.
 type sidePanelRow struct {
-	text   string
-	group  *agentGroup
-	agent  *boardRow
-	scroll int
-	// prURL is the PR a click on columns prFrom to prTo (not included) of this
-	// row opens instead of the session.
+	text         string
+	group        *agentGroup
+	agent        *boardRow
+	scroll       int
 	prURL        string
 	prFrom, prTo int
 }

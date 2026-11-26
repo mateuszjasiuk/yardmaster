@@ -1649,7 +1649,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.agentPrevStatus[pid] = status.Status
 			}
-			return m, m.startSessionPRFetches()
+			fetchPRs := m.startSessionPRFetches()
+			return m, fetchPRs
 		}
 		key, path, ok := m.agentLocation(msg.session)
 		if !ok {
@@ -1738,17 +1739,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.applyGhPRs(msg)
 		return m, nil
 
+	// startSessionPRFetches changes m, so each case runs it before m is
+	// returned.
 	case sessionPRsMsg:
 		m.applySessionPRs(msg)
-		return m, m.startSessionPRFetches()
+		fetchPRs := m.startSessionPRFetches()
+		return m, fetchPRs
 
 	case sessionPRsTickMsg:
 		m.wantSessionPRs(nil, false)
-		return m, tea.Batch(m.startSessionPRFetches(), scheduleSessionPRsTick())
+		fetchPRs := m.startSessionPRFetches()
+		return m, tea.Batch(fetchPRs, scheduleSessionPRsTick())
 
 	case sessionPRsWakeMsg:
 		m.sessionPRsWaking = false
-		return m, m.startSessionPRFetches()
+		fetchPRs := m.startSessionPRFetches()
+		return m, fetchPRs
 
 	case statusExpireMsg:
 		// Ignore a tick left over from a flash that a newer one has since
@@ -1899,7 +1905,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Fresh statuses may have freed an agent for its next queued message.
 		// deliverQueued pops the queue, so it runs before m is returned.
 		deliver := m.deliverQueued()
-		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, rename, m.startSessionPRFetches())
+		fetchPRs := m.startSessionPRFetches()
+		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, rename, fetchPRs)
 
 	case usageTickMsg:
 		if !m.usageEnabled() {
@@ -4344,7 +4351,7 @@ func (m Model) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.ctrl.SetRoot(abs)
 		m.screen = screenPicker
 		flashTick := m.flashCmd("config saved — welcome to yardmaster!")
-		cmds := []tea.Cmd{m.loadCmd(), m.pollStatusCmd(), flashTick}
+		cmds := []tea.Cmd{m.loadCmd(), m.pollStatusCmd(), flashTick, scheduleSessionPRsTick()}
 		if m.usageEnabled() {
 			cmds = append(cmds, m.pollUsageCmds(), m.scheduleUsageTick())
 		}
