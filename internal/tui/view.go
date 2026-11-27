@@ -80,6 +80,9 @@ var (
 	placeStyle    = lipgloss.NewStyle().Foreground(cCyan)
 	placeHdrStyle = placeStyle.Bold(true)
 	groupStyle    = lipgloss.NewStyle().Foreground(cOrange)
+	// unknownStageStyle is a stage outside the known words: bright, so it
+	// stands out from the phase colours and from done.
+	unknownStageStyle = lipgloss.NewStyle().Foreground(cFg)
 
 	// Bold glyph styles, cached rather than rebuilt per frame: the status-bar
 	// tab icons (a lit accent per tab plus the shared dim/faint states) and the
