@@ -592,8 +592,9 @@ func bottomBorder(edge lipgloss.Border, border lipgloss.Style, stage string, box
 
 // stageStyle colours a stage by its phase, so it can be read at a glance:
 // planning cyan, building blue, checking purple (ready, where the session
-// waits for the user, in bold), QA orange. Any other stage, done among them,
-// is dim. Green, yellow and red stay for the agent's status on the same box.
+// waits for the user, in bold), QA orange, done dim. Any other stage is bright,
+// so a word outside the list stands out and can be fixed. Green, yellow and red
+// stay for the agent's status on the same box.
 func stageStyle(stage string) lipgloss.Style {
 	stage = strings.ToLower(stage)
 	n, isStep := strings.CutPrefix(stage, "step ")
@@ -612,9 +613,11 @@ func stageStyle(stage string) lipgloss.Style {
 		return boldPurple
 	case "qa":
 		return groupStyle
+	case "done":
+		return dimStyle
 	}
 
-	return dimStyle
+	return unknownStageStyle
 }
 
 // sidePanelRepo renders a repo's header, w columns wide. An extra Claude

@@ -349,9 +349,11 @@ func TestStageStyleColoursEachPhase(t *testing.T) {
 		{"ready", boldPurple},
 		{"QA", groupStyle},
 		{"done", dimStyle},
-		{"step", dimStyle},
-		{"step two", dimStyle},
-		{"in review", dimStyle},
+		{"Done", dimStyle},
+		{"step", unknownStageStyle},
+		{"step two", unknownStageStyle},
+		{"in review", unknownStageStyle},
+		{"shipping", unknownStageStyle},
 	}
 	for _, tc := range cases {
 		got := stageStyle(tc.stage)
