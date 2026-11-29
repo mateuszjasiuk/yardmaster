@@ -1005,7 +1005,7 @@ func TestPrepareAgentSpecPlacesRemoteAfterBaseArgs(t *testing.T) {
 		return runtime, nil
 	}
 
-	spec, err := ctrl.NewProviderAgentSpec(agent.Codex, "jade-otter", "inspect")
+	spec, err := ctrl.NewProviderAgentSpec(agent.Codex, "jade-otter", "", "inspect")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1038,7 +1038,7 @@ func TestPrepareWorkspaceSpecsCleansEarlierCompanionOnFailure(t *testing.T) {
 		runtimes = append(runtimes, runtime)
 		return runtime, nil
 	}
-	valid, err := m.ctrl.NewProviderAgentSpec(agent.Codex, "one", "")
+	valid, err := m.ctrl.NewProviderAgentSpec(agent.Codex, "one", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

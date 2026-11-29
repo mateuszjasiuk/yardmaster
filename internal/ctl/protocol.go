@@ -37,6 +37,8 @@ type Request struct {
 	Name     string `json:"name,omitempty"`
 	Base     string `json:"base,omitempty"`
 	Provider string `json:"provider,omitempty"`
+	// Model is passed to the new agent's CLI as --model; empty keeps its default.
+	Model string `json:"model,omitempty"`
 
 	// Text is the prompt for spawn, the message for send and the stage for
 	// stage.

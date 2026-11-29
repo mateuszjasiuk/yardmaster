@@ -2718,7 +2718,7 @@ func (m Model) restartBoardAgent(r boardRow) (tea.Model, tea.Cmd) {
 	)
 	switch {
 	case old.SessionID == "":
-		spec, err = m.ctrl.NewProviderAgentSpec(provider, old.Title, "")
+		spec, err = m.ctrl.NewProviderAgentSpec(provider, old.Title, "", "")
 	default:
 		spec, err = m.ctrl.RestoreProviderAgentSpec(provider, old.SessionID, old.Title, "")
 	}
@@ -3612,7 +3612,7 @@ func (m Model) workspaceSpecs(key string, addDefault bool) ([]session.Spec, erro
 	specs := []session.Spec{m.ctrl.EditorSpec()}
 	saved, _ := m.savedAgents(key)
 	if len(saved) == 0 && addDefault {
-		spec, err := m.ctrl.NewProviderAgentSpec(m.defaultAgentProvider, "", "")
+		spec, err := m.ctrl.NewProviderAgentSpec(m.defaultAgentProvider, "", "", "")
 		if err != nil {
 			return nil, err
 		}
@@ -4503,7 +4503,7 @@ func (m Model) launchAgent() (tea.Model, tea.Cmd) {
 
 	isHome := m.formLocation == 1
 	provider := normalizedProvider(m.formProvider)
-	spec, err := m.ctrl.NewProviderAgentSpec(provider, label, prompt)
+	spec, err := m.ctrl.NewProviderAgentSpec(provider, label, "", prompt)
 	if err != nil {
 		m.setError("spawn error: " + err.Error())
 		return m, nil

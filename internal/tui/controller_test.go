@@ -132,7 +132,7 @@ func TestProviderAgentSpecs(t *testing.T) {
 	}
 
 	t.Run("claude", func(t *testing.T) {
-		spec, err := c.NewProviderAgentSpec(agent.Claude, "amber-fox", "fix the tests")
+		spec, err := c.NewProviderAgentSpec(agent.Claude, "amber-fox", "", "fix the tests")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestProviderAgentSpecs(t *testing.T) {
 	})
 
 	t.Run("codex", func(t *testing.T) {
-		spec, err := c.NewProviderAgentSpec(agent.Codex, "amber-fox", "fix the tests")
+		spec, err := c.NewProviderAgentSpec(agent.Codex, "amber-fox", "", "fix the tests")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,6 +167,37 @@ func TestProviderAgentSpecs(t *testing.T) {
 			t.Errorf("title = %q", spec.Title)
 		}
 	})
+}
+
+func TestNewProviderAgentSpecWithModel(t *testing.T) {
+	// Spare capacity, so an append in place would show up in the config.
+	baseArgs := append(make([]string, 0, 8), "--base")
+	c := NewController(config.Config{Agents: config.Agents{
+		Claude: config.AgentProvider{Command: "claude", Args: baseArgs},
+		Codex:  config.AgentProvider{Command: "codex", Args: baseArgs},
+	}})
+
+	claude, err := c.NewProviderAgentSpec(agent.Claude, "", "haiku", "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude", "--base", "--model", "haiku", "--session-id", claude.SessionID, "--teammate-mode", "in-process", "go"}
+	if !equalStrings(claude.Argv, want) {
+		t.Errorf("claude argv = %v, want %v", claude.Argv, want)
+	}
+
+	codex, err := c.NewProviderAgentSpec(agent.Codex, "", "some-model", "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"codex", "--base", "--model", "some-model", "go"}
+	if !equalStrings(codex.Argv, want) {
+		t.Errorf("codex argv = %v, want %v", codex.Argv, want)
+	}
+
+	if got := baseArgs[:cap(baseArgs)][1]; got != "" {
+		t.Errorf("the configured args were written to: %q", got)
+	}
 }
 
 func TestRestoreProviderAgentSpecs(t *testing.T) {
@@ -251,13 +282,13 @@ func TestProviderAgentSpecErrors(t *testing.T) {
 		Enabled: []agent.Provider{agent.Claude},
 		Claude:  config.AgentProvider{Command: "claude"},
 	}})
-	if _, err := c.NewProviderAgentSpec(agent.Provider("other"), "", ""); err == nil {
+	if _, err := c.NewProviderAgentSpec(agent.Provider("other"), "", "", ""); err == nil {
 		t.Error("expected unknown-provider error")
 	}
 	if _, err := c.RestoreProviderAgentSpec("", "id", "", ""); err == nil {
 		t.Error("expected empty-provider error")
 	}
-	if _, err := c.NewProviderAgentSpec(agent.Codex, "", ""); err == nil {
+	if _, err := c.NewProviderAgentSpec(agent.Codex, "", "", ""); err == nil {
 		t.Error("expected missing-command error")
 	}
 }

@@ -29,6 +29,13 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)).
+- `spawn --model <name>` starts the agent on that model: the name goes to the CLI as `--model`
+  (for Claude an alias such as `opus`, `sonnet` or `haiku`, or a full model id). ym does not check
+  that the model exists. With a wrong name Claude still starts, `spawn` reports success, and the
+  agent's first request fails in its pane. ym doesn't save the model: Claude keeps a resumed
+  conversation's model itself, but a `model` setting of `haiku` or `opusplan` can override it. If
+  ym has to start a new conversation because the old transcript is gone, it uses the default
+  model. With Codex the flag is untested.
 - `remove` never deletes on its own: it raises ym's usual remove panel the next time you are on
   the deck.
 - `ym ctl` cannot answer an agent's permission prompt or question. The `!` badge and the attention

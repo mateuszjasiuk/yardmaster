@@ -34,6 +34,7 @@ type ctlSpawnedMsg struct {
 	warn     string // worktree files that could not be copied or linked
 	err      error
 	provider agent.Provider
+	model    string
 	prompt   string
 	feature  string // "repo/name" of the feature the new worktree joins, or ""
 }
@@ -279,6 +280,16 @@ func (m Model) ctlProvider(name string) (agent.Provider, error) {
 	return provider, nil
 }
 
+// validateModelName refuses only values that can't be a model name. Whether
+// the model exists is the CLI's call: new names must work without a ym change.
+func validateModelName(model string) error {
+	if strings.HasPrefix(model, "-") || strings.ContainsFunc(model, unicode.IsSpace) {
+		return fmt.Errorf("invalid model name %q", model)
+	}
+
+	return nil
+}
+
 func (m Model) ctlSpawn(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	req := p.Req
 	var r *repo.Repo
@@ -310,16 +321,20 @@ func (m Model) ctlSpawn(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(err)
 		return m, nil
 	}
+	if err := validateModelName(req.Model); err != nil {
+		p.Fail(err)
+		return m, nil
+	}
 	feature, err := m.ctlSpawnFeature(req.Repo, req.Feature)
 	if err != nil {
 		p.Fail(err)
 		return m, nil
 	}
 	m.beginCreating(r.Name, req.Name)
-	rr, name, base, prompt := *r, req.Name, req.Base, req.Text
+	rr, name, base, model, prompt := *r, req.Name, req.Base, req.Model, req.Text
 	create := func() tea.Msg {
 		wt, warn, err := m.ctrl.Create(rr, name, base)
-		return ctlSpawnedMsg{p: p, repo: rr, name: name, wt: wt, warn: warn, err: err, provider: provider, prompt: prompt, feature: feature}
+		return ctlSpawnedMsg{p: p, repo: rr, name: name, wt: wt, warn: warn, err: err, provider: provider, model: model, prompt: prompt, feature: feature}
 	}
 	return m, tea.Batch(create, m.flashCmd("creating "+name+"…"))
 }
@@ -335,12 +350,15 @@ func (m Model) handleCtlSpawned(msg ctlSpawnedMsg) (tea.Model, tea.Cmd) {
 	if msg.feature != "" {
 		joinErr = m.state.AddToFeature(msg.feature, key)
 	}
-	mm, cmd, err := m.openBackground(key, msg.wt.Path, msg.provider, msg.prompt)
+	mm, cmd, err := m.openBackground(key, msg.wt.Path, msg.provider, msg.model, msg.prompt)
 	if err != nil {
 		msg.p.Fail(fmt.Errorf("worktree created at %s but its sessions failed to start: %w", msg.wt.Path, err))
 		return mm, tea.Batch(cmd, mm.loadCmd())
 	}
 	reply := fmt.Sprintf("created %s at %s and started a %s agent named %s", key, msg.wt.Path, providerName(msg.provider), mm.promptedAgentName(key))
+	if msg.model != "" {
+		reply += " on model " + msg.model
+	}
 	if msg.warn != "" {
 		reply += "; some worktree files were not copied: " + msg.warn
 	}
@@ -358,9 +376,9 @@ func (m Model) handleCtlSpawned(msg ctlSpawnedMsg) (tea.Model, tea.Cmd) {
 // the way activate would. An open workspace gets one more agent on prompt; a
 // closed one is opened with its saved pool, the prompt going to the agent
 // that was focused (or to a fresh one when nothing is saved).
-func (m Model) openBackground(key, dir string, provider agent.Provider, prompt string) (Model, tea.Cmd, error) {
+func (m Model) openBackground(key, dir string, provider agent.Provider, model, prompt string) (Model, tea.Cmd, error) {
 	if m.mgr.Has(key) {
-		spec, err := m.ctrl.NewProviderAgentSpec(provider, m.newAgentName(), prompt)
+		spec, err := m.ctrl.NewProviderAgentSpec(provider, m.newAgentName(), model, prompt)
 		if err != nil {
 			return m, nil, err
 		}
@@ -375,7 +393,7 @@ func (m Model) openBackground(key, dir string, provider agent.Provider, prompt s
 		m.resizeSessions() // nvim makes room when this is the current worktree's first agent
 		return m, tea.Batch(m.saveAgents(key), m.watchAgentEvents(spawned)), nil
 	}
-	specs, err := m.workspaceSpecsWithPrompt(key, provider, prompt)
+	specs, err := m.workspaceSpecsWithPrompt(key, provider, model, prompt)
 	if err != nil {
 		return m, nil, err
 	}
@@ -411,11 +429,11 @@ func (m Model) activateBackground(key, dir string, specs []session.Spec, recordO
 // workspaceSpecsWithPrompt is workspaceSpecs for a background open that
 // carries a first prompt: the saved pool is restored with the prompt handed
 // to its focused agent, or one fresh agent of provider is started on it.
-func (m Model) workspaceSpecsWithPrompt(key string, provider agent.Provider, prompt string) ([]session.Spec, error) {
+func (m Model) workspaceSpecsWithPrompt(key string, provider agent.Provider, model, prompt string) ([]session.Spec, error) {
 	specs := []session.Spec{m.ctrl.EditorSpec()}
 	saved, active := m.savedAgents(key)
 	if len(saved) == 0 {
-		spec, err := m.ctrl.NewProviderAgentSpec(provider, m.newAgentName(), prompt)
+		spec, err := m.ctrl.NewProviderAgentSpec(provider, m.newAgentName(), model, prompt)
 		if err != nil {
 			return nil, err
 		}
@@ -470,7 +488,7 @@ func (m Model) ctlSend(p *ctl.Pending) (tea.Model, tea.Cmd) {
 			p.Fail(err)
 			return m, nil
 		}
-		mm, cmd, err := m.openBackground(key, dir, provider, text)
+		mm, cmd, err := m.openBackground(key, dir, provider, "", text)
 		if err != nil {
 			p.Fail(fmt.Errorf("open %s: %w", key, err))
 			return mm, cmd
