@@ -22,7 +22,8 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   never land in the middle of a turn or on a permission prompt. A `send` to a worktree that is not
   open opens it in the background with the message as the first prompt.
 - Messages that wait together arrive as one, except slash commands. A message that starts with
-  `/name` (a file path such as `/tmp/x` doesn't count) is delivered alone and in order, so an
+  `/name` is delivered alone and in order (a first word with a second `/`, such as `/tmp/x`, is
+  a file path and doesn't count; a bare `/tmp` does), so an
   agent can queue `/clear` and then a prompt, also to itself. For Claude, ym types the name and
   pastes the text after it, because Claude doesn't run a command inside a paste of more than a few
   lines. After `/clear` the next message follows within a few seconds. A command that starts

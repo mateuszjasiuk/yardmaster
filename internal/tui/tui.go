@@ -3932,17 +3932,11 @@ func (m *Model) syncClaudeSessions(byPid map[int]AgentStatus) tea.Cmd {
 			if !ok {
 				continue
 			}
-			if st.Name != "" && st.Name != s.Title {
-				s.Title = st.Name
-				synced = true
+			renamed, moved := applyClaudeStatus(s, st)
+			if moved && s == ws.ActiveAgentSession() {
+				delete(m.queueSent, key) // the last delivery took, as when the agent is seen busy
 			}
-			if st.SessionID != "" && st.SessionID != s.SessionID {
-				s.SessionID = st.SessionID
-				synced = true
-				if s == ws.ActiveAgentSession() {
-					delete(m.queueSent, key)
-				}
-			}
+			synced = synced || renamed || moved
 		}
 		if synced {
 			changed = append(changed, key)
@@ -3956,6 +3950,21 @@ func (m *Model) syncClaudeSessions(byPid map[int]AgentStatus) tea.Cmd {
 		m.persistAgents(key)
 	}
 	return m.writeStateCmd()
+}
+
+// applyClaudeStatus copies the name and session id Claude reports in st to s.
+// renamed and moved say which of them changed; an empty one changes nothing.
+func applyClaudeStatus(s *session.Session, st AgentStatus) (renamed, moved bool) {
+	if st.Name != "" && st.Name != s.Title {
+		s.Title = st.Name
+		renamed = true
+	}
+	if st.SessionID != "" && st.SessionID != s.SessionID {
+		s.SessionID = st.SessionID
+		moved = true
+	}
+
+	return renamed, moved
 }
 
 // saveAgents snapshots the agent pool for key and returns a command that

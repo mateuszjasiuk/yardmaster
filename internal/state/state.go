@@ -178,7 +178,8 @@ func (s *State) Take(key string, n int) []string {
 	} else {
 		s.Queues[key] = q[n:]
 	}
-	return q[:n]
+	// Capped, so appending to the result can't write over what still waits.
+	return q[:n:n]
 }
 
 // normalizeAgents migrates state written before providers were persisted.

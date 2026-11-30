@@ -642,7 +642,9 @@ func (m *Model) deliverQueued() tea.Cmd {
 			continue
 		}
 		if m.agentBusy(s) {
-			delete(m.queueSent, key) // the last delivery took: ready for the next
+			// The last delivery took: ready for the next. A new session
+			// id shows the same (syncClaudeSessions).
+			delete(m.queueSent, key)
 		}
 		wait := m.queueWait(key)
 		if wait != waitNone {

@@ -4,9 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
@@ -34,34 +32,23 @@ func queueModel(t *testing.T, provider agent.Provider) (m Model, s *session.Sess
 	}
 	m.current.ws.ActiveAgent = len(m.current.ws.Agents) - 1
 	m.agentStatus = map[int]AgentStatus{s.Pid(): {Status: "idle"}}
-	waitUntil(t, "the agent is ready", func() bool { return strings.Contains(s.Render(), "READY") })
+	waitForSession(t, s, "READY")
 
 	received = func(want string) {
 		t.Helper()
 		var got []byte
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			got, _ = os.ReadFile(out)
-			if string(got) == want {
-				return
+		defer func() {
+			if t.Failed() {
+				t.Logf("the agent received %q, want %q", got, want)
 			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("the agent received %q, want %q", got, want)
+		}()
+		eventually(t, "the agent has read the delivery", func() bool {
+			got, _ = os.ReadFile(out)
+			return string(got) == want
+		})
 	}
 
 	return m, s, received
-}
-
-func waitUntil(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for !done() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting until %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 func pasted(text string) string { return pasteStart + text + pasteEnd }
