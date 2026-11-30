@@ -47,6 +47,9 @@ func runCtl(args []string) int {
 		fmt.Fprintln(os.Stderr, ctlUsage)
 		return 2
 	}
+	if args[0] == "session-started" {
+		return runSessionStarted(os.Stdin)
+	}
 	req, asJSON, err := parseCtlArgs(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ym ctl:", err)
@@ -71,6 +74,40 @@ func runCtl(args []string) int {
 	}
 	printCtl(req, resp)
 	return 0
+}
+
+// runSessionStarted is the SessionStart hook ym gives claude: it reads the
+// hook's JSON from stdin and tells ym the agent's new session id. It always
+// exits 0, as claude shows a failing hook to the user, and a claude started
+// outside ym (no YM_AGENT) or a ym that has quit is no error.
+func runSessionStarted(stdin io.Reader) int {
+	req, ok := sessionStartedRequest(stdin, os.Getenv(session.AgentTokenEnv))
+	if !ok {
+		return 0
+	}
+	path, err := ctl.FindSocket()
+	if err != nil {
+		return 0
+	}
+	_, _ = ctl.Call(path, req)
+
+	return 0
+}
+
+// sessionStartedRequest builds the request from the hook's JSON; ok is false
+// outside ym or when the JSON has no session id.
+func sessionStartedRequest(stdin io.Reader, token string) (ctl.Request, bool) {
+	if token == "" {
+		return ctl.Request{}, false
+	}
+	var hook struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.NewDecoder(stdin).Decode(&hook); err != nil || hook.SessionID == "" {
+		return ctl.Request{}, false
+	}
+
+	return ctl.Request{Op: ctl.OpSessionStarted, AgentToken: token, SessionID: hook.SessionID}, true
 }
 
 // parseCtlArgs turns the argv of one subcommand into a Request. Flags may sit

@@ -34,6 +34,10 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   has grown past `usage.context_hint_tokens`: a good moment for /clear or /compact. `cold` means
   the prompt cache expired, so the next message re-sends the whole context at full price anyway.
   In `--json` these are `context_hint` and `context_tokens`. A coordinator can watch its own.
+- `session-started` is not for you to run: ym starts claude with a SessionStart hook that calls it
+  after `/clear`, which starts a new conversation under a new id. ym then follows the new id, so the
+  session list reads the right transcript and a restore resumes the conversation after the clear.
+  The hook comes through `--settings` and runs next to your own hooks.
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)). It always starts a new conversation, also when a

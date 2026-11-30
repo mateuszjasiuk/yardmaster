@@ -153,6 +153,21 @@ func TestFormatWorktreeShowsTheContextHint(t *testing.T) {
 	}
 }
 
+func TestSessionStartedRequest(t *testing.T) {
+	hook := `{"session_id":"abc-123","transcript_path":"/x/abc-123.jsonl","hook_event_name":"SessionStart","source":"clear"}`
+
+	req, ok := sessionStartedRequest(strings.NewReader(hook), "tok")
+	if !ok || req.Op != ctl.OpSessionStarted || req.AgentToken != "tok" || req.SessionID != "abc-123" {
+		t.Fatalf("request = %+v (ok %v)", req, ok)
+	}
+	if _, ok := sessionStartedRequest(strings.NewReader(hook), ""); ok {
+		t.Fatal("a claude started outside ym (no YM_AGENT) should send nothing")
+	}
+	if _, ok := sessionStartedRequest(strings.NewReader("not json"), "tok"); ok {
+		t.Fatal("bad hook JSON should send nothing")
+	}
+}
+
 func TestFormatWorktreeShowsGhStack(t *testing.T) {
 	got := formatWorktree(ctl.WorktreeInfo{Key: "r/a", Stack: 7, StackIndex: 4, StackTotal: 5, PR: 11})
 	if !strings.Contains(got, "stack=#7 4/5  pr=#11") {

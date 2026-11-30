@@ -53,7 +53,7 @@ func TestNewAgentSpecLabels(t *testing.T) {
 	if unnamed.SessionID == "" {
 		t.Fatal("new agent should carry a generated session id")
 	}
-	wantUnnamed := []string{"claude", "--session-id", unnamed.SessionID, "--teammate-mode", "in-process"}
+	wantUnnamed := []string{"claude", "--session-id", unnamed.SessionID, "--teammate-mode", "in-process", "--settings", clearHookSettings(t)}
 	if got := unnamed.Argv; !equalStrings(got, wantUnnamed) {
 		t.Errorf("unnamed argv = %v, want %v", got, wantUnnamed)
 	}
@@ -68,7 +68,7 @@ func TestNewAgentSpecLabels(t *testing.T) {
 	}
 
 	named := c.NewAgentSpec("refactor auth")
-	want := []string{"claude", "--session-id", named.SessionID, "--teammate-mode", "in-process", "-n", "refactor auth"}
+	want := []string{"claude", "--session-id", named.SessionID, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "-n", "refactor auth"}
 	if got := named.Argv; !equalStrings(got, want) {
 		t.Errorf("named argv = %v, want %v", got, want)
 	}
@@ -136,7 +136,7 @@ func TestProviderAgentSpecs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"configured-claude", "--claude-base", "--session-id", spec.SessionID, "--teammate-mode", "in-process", "-n", "amber-fox", "fix the tests"}
+		want := []string{"configured-claude", "--claude-base", "--session-id", spec.SessionID, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "-n", "amber-fox", "fix the tests"}
 		if !equalStrings(spec.Argv, want) {
 			t.Errorf("argv = %v, want %v", spec.Argv, want)
 		}
@@ -243,7 +243,7 @@ func TestRestoreProviderAgentSpecs(t *testing.T) {
 	if emptyClaude.SessionID == "" {
 		t.Error("empty-ID Claude restore did not generate a fresh UUID")
 	}
-	wantEmptyClaude := []string{"claude", "--claude-base", "--session-id", emptyClaude.SessionID, "--teammate-mode", "in-process", "-n", "amber-fox", "continue"}
+	wantEmptyClaude := []string{"claude", "--claude-base", "--session-id", emptyClaude.SessionID, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "-n", "amber-fox", "continue"}
 	if !equalStrings(emptyClaude.Argv, wantEmptyClaude) {
 		t.Errorf("empty-ID Claude argv = %v, want %v", emptyClaude.Argv, wantEmptyClaude)
 	}
@@ -254,7 +254,7 @@ func TestRestoreProviderAgentSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantFresh := []string{"claude", "--claude-base", "--session-id", id, "--teammate-mode", "in-process", "-n", "amber-fox", "continue"}
+	wantFresh := []string{"claude", "--claude-base", "--session-id", id, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "-n", "amber-fox", "continue"}
 	if !equalStrings(claudeFresh.Argv, wantFresh) {
 		t.Errorf("Claude fresh argv = %v, want %v", claudeFresh.Argv, wantFresh)
 	}
@@ -270,7 +270,7 @@ func TestRestoreProviderAgentSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantResume := []string{"claude", "--claude-base", "--resume", id, "--teammate-mode", "in-process", "continue"}
+	wantResume := []string{"claude", "--claude-base", "--resume", id, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "continue"}
 	if !equalStrings(claudeResume.Argv, wantResume) {
 		t.Errorf("Claude resume argv = %v, want %v", claudeResume.Argv, wantResume)
 	}
@@ -299,7 +299,7 @@ func TestResumeAgentSpec(t *testing.T) {
 
 	id := "11111111-2222-4333-8444-555555555555"
 	spec := c.ResumeAgentSpec(id, "refactor auth")
-	want := []string{"claude", "--resume", id, "--teammate-mode", "in-process"}
+	want := []string{"claude", "--resume", id, "--teammate-mode", "in-process", "--settings", clearHookSettings(t)}
 	if got := spec.Argv; !equalStrings(got, want) {
 		t.Errorf("resume argv = %v, want %v", got, want)
 	}
@@ -325,7 +325,7 @@ func TestAgentSpecResumeOrFallback(t *testing.T) {
 	// No transcript on disk: AgentSpec falls back to a fresh session under the
 	// same id, so the pane comes up working instead of erroring on --resume.
 	fresh := c.AgentSpec(id, "refactor auth")
-	wantFresh := []string{"claude", "--session-id", id, "--teammate-mode", "in-process", "-n", "refactor auth"}
+	wantFresh := []string{"claude", "--session-id", id, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "-n", "refactor auth"}
 	if got := fresh.Argv; !equalStrings(got, wantFresh) {
 		t.Errorf("missing-transcript argv = %v, want %v", got, wantFresh)
 	}
@@ -342,7 +342,7 @@ func TestAgentSpecResumeOrFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	resumed := c.AgentSpec(id, "refactor auth")
-	wantResume := []string{"claude", "--resume", id, "--teammate-mode", "in-process"}
+	wantResume := []string{"claude", "--resume", id, "--teammate-mode", "in-process", "--settings", clearHookSettings(t)}
 	if got := resumed.Argv; !equalStrings(got, wantResume) {
 		t.Errorf("present-transcript argv = %v, want %v", got, wantResume)
 	}
@@ -527,5 +527,47 @@ esac
 	cfg.Agents.Claude = config.AgentProvider{Command: filepath.Join(dir, "missing")}
 	if _, err := NewController(cfg).AgentStatuses(t.Context(), []string{"private"}); err == nil {
 		t.Fatal("every call failing should return an error")
+	}
+}
+
+// clearHookSettings is the --settings value ym gives claude for its /clear hook.
+func clearHookSettings(t *testing.T) string {
+	t.Helper()
+	args := clearHookArgs()
+	if len(args) != 2 {
+		t.Fatalf("clearHookArgs = %q, want --settings and its JSON", args)
+	}
+
+	return args[1]
+}
+
+func TestClearHookRunsYmOnClearOnly(t *testing.T) {
+	var settings struct {
+		Hooks struct {
+			SessionStart []struct {
+				Matcher string `json:"matcher"`
+				Hooks   []struct {
+					Type, Command string
+				} `json:"hooks"`
+			} `json:"SessionStart"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(clearHookSettings(t)), &settings); err != nil {
+		t.Fatal(err)
+	}
+
+	starts := settings.Hooks.SessionStart
+	if len(starts) != 1 || starts[0].Matcher != "clear" || len(starts[0].Hooks) != 1 {
+		t.Fatalf("SessionStart = %+v, want one hook matching clear", starts)
+	}
+	self, _ := os.Executable()
+	if want := shellQuote(self) + " ctl session-started"; starts[0].Hooks[0].Command != want {
+		t.Fatalf("command = %q, want %q", starts[0].Hooks[0].Command, want)
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	if got := shellQuote("/a b/it's/ym"); got != `'/a b/it'\''s/ym'` {
+		t.Fatalf("shellQuote = %s", got)
 	}
 }

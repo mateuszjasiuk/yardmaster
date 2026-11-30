@@ -686,6 +686,7 @@ func (c *Controller) freshAgentSpec(id, label string) session.Spec {
 func (c *Controller) freshClaudeAgentSpec(providerCfg config.AgentProvider, id, label, prompt string) session.Spec {
 	argv := append([]string{providerCfg.Command}, providerCfg.Args...)
 	argv = append(argv, "--session-id", id, "--teammate-mode", "in-process")
+	argv = append(argv, clearHookArgs()...)
 	if label != "" {
 		argv = append(argv, "-n", label)
 	}
@@ -787,6 +788,7 @@ func (c *Controller) ResumeAgentSpec(id, label string) session.Spec {
 func (c *Controller) resumeClaudeAgentSpec(providerCfg config.AgentProvider, id, label, prompt string) session.Spec {
 	argv := append([]string{providerCfg.Command}, providerCfg.Args...)
 	argv = append(argv, "--resume", id, "--teammate-mode", "in-process")
+	argv = append(argv, clearHookArgs()...)
 	if prompt != "" {
 		argv = append(argv, prompt)
 	}
@@ -794,6 +796,34 @@ func (c *Controller) resumeClaudeAgentSpec(providerCfg config.AgentProvider, id,
 		Kind: session.Agent, Title: agentTitle(agent.Claude, label), Argv: argv,
 		Provider: agent.Claude, SessionID: id, UnsetEnv: []string{"TMUX", "TERM_PROGRAM"},
 	}
+}
+
+// clearHookArgs add a SessionStart hook to claude's own settings (its hooks run
+// next to the user's): /clear starts a new conversation under a new id, and the
+// hook tells ym that id, so the session list and a restore follow it. Without
+// ym's own path there is nothing to run, and ym keeps the old id.
+func clearHookArgs() []string {
+	self, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	command := shellQuote(self) + " ctl session-started"
+	settings, err := json.Marshal(map[string]any{"hooks": map[string]any{
+		"SessionStart": []any{map[string]any{
+			"matcher": "clear",
+			"hooks":   []any{map[string]any{"type": "command", "command": command}},
+		}},
+	}})
+	if err != nil {
+		return nil
+	}
+
+	return []string{"--settings", string(settings)}
+}
+
+// shellQuote quotes s for sh, which runs claude's hook commands.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // newSessionID returns a random RFC-4122 v4 UUID for a fresh claude session.
