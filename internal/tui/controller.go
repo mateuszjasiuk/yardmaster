@@ -242,6 +242,10 @@ func (c *Controller) Keys() config.Keys { return c.cfg.Keys }
 // usage gauge appears (0 = always, >100 = never).
 func (c *Controller) UsageThreshold() int { return c.cfg.Usage.Threshold }
 
+// ContextHintTokens is the context size from which an idle Claude session is
+// marked in the session list; 0 is off.
+func (c *Controller) ContextHintTokens() int { return c.cfg.Usage.ContextHintTokens }
+
 // PlasmaConfig returns the deck plasma-panel settings.
 func (c *Controller) PlasmaConfig() config.Plasma { return c.cfg.Plasma }
 
@@ -343,15 +347,8 @@ func (c *Controller) transcriptPath(cwd, id string) (string, bool) {
 	if id == "" {
 		return "", false
 	}
-	name := id + ".jsonl"
-	dirs := c.claudeProjectsDirs()
-	if cwd != "" {
-		for _, dir := range dirs {
-			p := filepath.Join(dir, claudeProjectName(cwd), name)
-			if _, err := os.Stat(p); err == nil {
-				return p, true
-			}
-		}
+	if p, ok := c.projectTranscriptPath(cwd, id); ok {
+		return p, true
 	}
 	// A hand-rolled scan rather than filepath.Glob("*/id.jsonl"): Glob reads the
 	// projects dir, then Lstats id.jsonl in every project subdir AND sorts the
@@ -360,7 +357,8 @@ func (c *Controller) transcriptPath(cwd, id string) (string, bool) {
 	// case) usually settles in a handful of stats instead of a full scan. This
 	// runs once per persisted agent on the activation path, so the short-circuit
 	// shaves real latency off opening a workspace.
-	for _, dir := range dirs {
+	name := id + ".jsonl"
+	for _, dir := range c.claudeProjectsDirs() {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -375,6 +373,22 @@ func (c *Controller) transcriptPath(cwd, id string) (string, bool) {
 			}
 		}
 	}
+	return "", false
+}
+
+// projectTranscriptPath locates id.jsonl only under the project directory
+// claude derives from cwd, in each account's config folder.
+func (c *Controller) projectTranscriptPath(cwd, id string) (string, bool) {
+	if cwd == "" || id == "" {
+		return "", false
+	}
+	for _, dir := range c.claudeProjectsDirs() {
+		p := filepath.Join(dir, claudeProjectName(cwd), id+".jsonl")
+		if _, err := os.Stat(p); err == nil {
+			return p, true
+		}
+	}
+
 	return "", false
 }
 

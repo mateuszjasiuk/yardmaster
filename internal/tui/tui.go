@@ -26,6 +26,7 @@ import (
 
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
 	"github.com/mateuszjasiuk/yardmaster/internal/config"
+	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/diffpager"
 	"github.com/mateuszjasiuk/yardmaster/internal/ghstack"
@@ -252,15 +253,16 @@ type boardRow struct {
 	worktree string
 	path     string
 
-	agentIdx int // index in ws.Agents
-	pid      int
-	label    string // display name
-	provider agent.Provider
-	status   string    // right-hand status column ("closed" or "no agent" on a worktree row)
-	attn     attnLevel // includes derived waiting
-	busy     bool      // the agent is working
-	starting bool      // the agent has not drawn yet
-	stage    string    // what the session says it is at
+	agentIdx  int // index in ws.Agents
+	pid       int
+	label     string // display name
+	provider  agent.Provider
+	status    string    // right-hand status column ("closed" or "no agent" on a worktree row)
+	attn      attnLevel // includes derived waiting
+	busy      bool      // the agent is working
+	starting  bool      // the agent has not drawn yet
+	stage     string    // what the session says it is at
+	sessionID string    // the provider's conversation id, "" until known
 }
 
 // isAgent reports whether a board row is an agent, running or still waiting
@@ -368,6 +370,11 @@ type Model struct {
 	sessionPRs       map[string]repoPRs
 	sessionPRsWaking bool
 	prLookup         prLookupFunc
+	// contextReadings is each open Claude session's context as of its last
+	// turn, by session id; contextCache keeps transcripts from being read
+	// again while they don't change.
+	contextReadings map[string]contextuse.Reading
+	contextCache    *contextuse.Cache
 
 	screen     screen
 	current    *workspaceRef
@@ -703,6 +710,7 @@ func New(ctrl *Controller, mgr *session.Manager) Model {
 		stackInfo:       map[string]stackEntry{},
 		stackFetch:      stack.Status,
 		prLookup:        stack.BranchPRSummaries,
+		contextCache:    &contextuse.Cache{},
 		stackSubmit:     stack.Submit,
 		stackRestack:    stack.Restack,
 		stackReuse:      stack.Reuse,
@@ -958,6 +966,9 @@ func (m Model) Init() tea.Cmd {
 		scheduleSessionPRsTick()}
 	if m.claudeEnabled() {
 		cmds = append(cmds, m.pollStatusCmd())
+	}
+	if m.contextHintsOn() {
+		cmds = append(cmds, m.pollContextCmd(), scheduleContextTick())
 	}
 	if m.usageEnabled() {
 		cmds = append(cmds, m.pollUsageCmds(), m.scheduleUsageTick())
@@ -1767,6 +1778,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fetchPRs := m.startSessionPRFetches()
 		return m, fetchPRs
 
+	case contextTickMsg:
+		if !m.contextHintsOn() {
+			return m, nil
+		}
+		return m, tea.Batch(m.pollContextCmd(), scheduleContextTick())
+
+	case contextReadingsMsg:
+		m.contextReadings = msg.readings
+		return m, nil
+
 	case sessionPRsTickMsg:
 		m.wantSessionPRs(nil, false)
 		fetchPRs := m.startSessionPRFetches()
@@ -2304,7 +2325,7 @@ func (m Model) agentGroup(key, repoName, wtName, path string) (agentGroup, bool)
 		g.agents = append(g.agents, boardRow{
 			kind: rowAgent, key: key, repo: repoName, worktree: wtName, path: path,
 			agentIdx: i, pid: pid, label: agentTitle(provider, a.Title), provider: provider,
-			status: status, attn: attn, busy: busy, starting: starting, stage: a.Stage,
+			status: status, attn: attn, busy: busy, starting: starting, stage: a.Stage, sessionID: a.SessionID,
 		})
 		g.attn = max(g.attn, attn)
 		g.busy = g.busy || busy
@@ -4373,6 +4394,9 @@ func (m Model) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen = screenPicker
 		flashTick := m.flashCmd("config saved — welcome to yardmaster!")
 		cmds := []tea.Cmd{m.loadCmd(), m.pollStatusCmd(), flashTick, scheduleSessionPRsTick()}
+		if m.contextHintsOn() {
+			cmds = append(cmds, m.pollContextCmd(), scheduleContextTick())
+		}
 		if m.usageEnabled() {
 			cmds = append(cmds, m.pollUsageCmds(), m.scheduleUsageTick())
 		}
