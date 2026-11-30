@@ -142,6 +142,32 @@ func TestFormatWorktree(t *testing.T) {
 	}
 }
 
+func TestFormatWorktreeShowsTheContextHint(t *testing.T) {
+	wt := ctl.WorktreeInfo{
+		Key: "r/a", Name: "a", Open: true,
+		Agents: []ctl.AgentInfo{{Provider: "claude", Label: "Pikachu", Status: "idle", ContextHint: "cold", ContextTokens: 212345}},
+	}
+	want := `r/a  open  claude:Pikachu=idle context=212k(cold)`
+	if got := formatWorktree(wt); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestSessionStartedRequest(t *testing.T) {
+	hook := `{"session_id":"abc-123","transcript_path":"/x/abc-123.jsonl","hook_event_name":"SessionStart","source":"clear"}`
+
+	req, ok := sessionStartedRequest(strings.NewReader(hook), "tok")
+	if !ok || req.Op != ctl.OpSessionStarted || req.AgentToken != "tok" || req.SessionID != "abc-123" {
+		t.Fatalf("request = %+v (ok %v)", req, ok)
+	}
+	if _, ok := sessionStartedRequest(strings.NewReader(hook), ""); ok {
+		t.Fatal("a claude started outside ym (no YM_AGENT) should send nothing")
+	}
+	if _, ok := sessionStartedRequest(strings.NewReader("not json"), "tok"); ok {
+		t.Fatal("bad hook JSON should send nothing")
+	}
+}
+
 func TestFormatWorktreeShowsGhStack(t *testing.T) {
 	got := formatWorktree(ctl.WorktreeInfo{Key: "r/a", Stack: 7, StackIndex: 4, StackTotal: 5, PR: 11})
 	if !strings.Contains(got, "stack=#7 4/5  pr=#11") {

@@ -233,6 +233,10 @@ type Usage struct {
 	// Threshold is the utilization percent at/above which the status-bar
 	// usage gauge appears (0 shows it always; values above 100 never show it).
 	Threshold int `toml:"threshold"`
+	// ContextHintTokens is the context size, in tokens, from which an idle
+	// Claude session's box in the session list suggests /clear or /compact.
+	// 0 turns the mark off.
+	ContextHintTokens int `toml:"context_hint_tokens"`
 }
 
 // Keys are the reserved keystrokes ym handles instead of forwarding to an
@@ -357,7 +361,7 @@ func Default() Config {
 			TermScrollUp: "shift+pgup", TermScrollDown: "shift+pgdown",
 			Usage: "alt+u", CommandPalette: "alt+p",
 		},
-		Usage: Usage{Threshold: 50},
+		Usage: Usage{Threshold: 50, ContextHintTokens: 150000},
 		Display: Display{
 			Icons: IconsNerd, AgentStrip: true, SideBySideDim: DimFaint, PaneBoxes: true,
 			HighlightColors: DefaultHighlightColors(),
@@ -570,6 +574,9 @@ func (c *Config) validate() error {
 	}
 	if err := c.validateClaudeAccounts(); err != nil {
 		return err
+	}
+	if c.Usage.ContextHintTokens < 0 {
+		return fmt.Errorf("config `usage.context_hint_tokens` must be 0 (off) or more, got %d", c.Usage.ContextHintTokens)
 	}
 	// A negative threshold is meaningless; treat it as "always show".
 	if c.Usage.Threshold < 0 {

@@ -12,6 +12,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
+	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
@@ -100,6 +101,8 @@ func (m Model) handleCtl(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		mm, cmd = m.ctlRemove(p)
 	case ctl.OpStage:
 		mm, cmd = m.ctlStage(p)
+	case ctl.OpSessionStarted:
+		mm, cmd = m.ctlSessionStarted(p)
 	case ctl.OpFeatureNew:
 		mm, cmd = m.ctlFeatureNew(p)
 	case ctl.OpFeatureAdd:
@@ -179,11 +182,17 @@ func (m Model) ctlAgents(key string) (open bool, agents []ctl.AgentInfo) {
 	for i, s := range ws.Agents {
 		pid := s.Pid()
 		st := m.agentStatus[pid]
-		agents = append(agents, ctl.AgentInfo{
-			Provider: providerName(normalizedProvider(s.Provider)), Label: s.Title,
+		provider := normalizedProvider(s.Provider)
+		reading, hint := m.contextHint(provider, s.SessionID, st.Status == "busy" || s.Starting())
+		info := ctl.AgentInfo{
+			Provider: providerName(provider), Label: s.Title,
 			SessionID: s.SessionID, Pid: pid, Status: st.Status, WaitingFor: st.WaitingFor,
-			Active: i == ws.ActiveAgent, Stage: s.Stage,
-		})
+			Active: i == ws.ActiveAgent, Stage: s.Stage, ContextHint: hint.String(),
+		}
+		if hint != contextuse.HintNone {
+			info.ContextTokens = reading.Tokens
+		}
+		agents = append(agents, info)
 	}
 	return true, agents
 }
@@ -622,6 +631,37 @@ func (m Model) ctlStage(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	return m, save
 }
 
+// ctlSessionStarted moves an agent session to the conversation id its
+// SessionStart hook reports after /clear, and saves it, so a restore resumes
+// the new conversation rather than the one before the clear.
+func (m Model) ctlSessionStarted(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	id := p.Req.SessionID
+	if !validSessionID(id) {
+		p.Fail(fmt.Errorf("%q is not a session id", id))
+		return m, nil
+	}
+
+	key, s, found := m.agentByToken(p.Req.AgentToken)
+	if !found {
+		p.Fail(fmt.Errorf("this ym hosts no agent session with that token (is YM_SOCKET another ym's?)"))
+		return m, nil
+	}
+	if normalizedProvider(s.Provider) != agent.Claude {
+		p.Fail(fmt.Errorf("%s's agent is not a Claude session", key))
+		return m, nil
+	}
+	if s.SessionID == id {
+		p.Reply(ctl.Response{OK: true, Message: key + " keeps its session"})
+		return m, nil
+	}
+
+	s.SessionID = id
+	save := m.saveAgents(key)
+	p.Reply(ctl.Response{OK: true, Message: key + " follows session " + id})
+
+	return m, save
+}
+
 // ctlStageTarget finds the agent session a stage request is for: the one whose
 // token it carries, else the active agent of the worktree it names.
 func (m Model) ctlStageTarget(req ctl.Request) (key string, s *session.Session, err error) {
@@ -668,6 +708,21 @@ func (m Model) ctlActiveAgent(key string) (*session.Session, error) {
 	}
 
 	return s, nil
+}
+
+// validSessionID reports whether id looks like a Claude conversation id: a
+// short run of letters, digits and dashes, as it becomes a file name.
+func validSessionID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+
+	return true
 }
 
 // maxStageWidth is how wide a stage may be: it sits in a box's bottom border in

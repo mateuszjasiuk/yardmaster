@@ -70,7 +70,7 @@ func renderPaneBox(screen, title, note string, w, h int, border lipgloss.Style) 
 		line = ansi.Truncate(line, w, "") + "\x1b[m"
 		rows = append(rows, left+padLine(line, w)+right)
 	}
-	rows = append(rows, bottomBorder(edge, border, "", w+2))
+	rows = append(rows, bottomBorder(edge, border, "", contextMark{}, w+2))
 
 	return strings.Join(rows, "\n")
 }

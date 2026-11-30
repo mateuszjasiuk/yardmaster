@@ -213,6 +213,7 @@ type sidePanelBlock struct {
 	title, body string
 	stage       string
 	pr          prMark
+	context     contextMark
 	target      sidePanelRow
 	// repoAbove is the worktree whose repo header is above this box, out of
 	// its own rows; nil when the box holds the header or has none (home).
@@ -230,7 +231,7 @@ func (b sidePanelBlock) height() int {
 // rows draws the block: its lead rows, then the box and a blank row, so the
 // boxes don't run into each other.
 func (b sidePanelBlock) rows() []sidePanelRow {
-	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.target)...)
+	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.context, b.target)...)
 
 	return append(rows, sidePanelBlank)
 }
@@ -364,13 +365,15 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 		}
 		active := m.isActiveSession(*a)
 		sign, signSt := attnSign(a.attn, a.busy, a.starting, panelIdleStyle)
+		reading, hint := m.contextHint(a.provider, a.sessionID, a.busy || a.starting)
 		blocks = append(blocks, sidePanelBlock{
 			look: sidePanelBoxLook{
 				heavy: active, sign: sign, mark: mark, seen: a.attn == attnSeen,
 				signSt: signSt, titleSt: identityStyle, bodySt: worktreeSt,
 			},
-			title: a.label, body: worktree, stage: a.stage, pr: pr, target: sidePanelRow{agent: a},
-			attn: a.attn, active: active,
+			title: a.label, body: worktree, stage: a.stage, pr: pr, context: newContextMark(reading, hint),
+			target: sidePanelRow{agent: a},
+			attn:   a.attn, active: active,
 		})
 	}
 
@@ -515,11 +518,12 @@ type sidePanelBoxLook struct {
 // render draws the box one column in from the panel's edge: the corner, the
 // sign (if any) and the title, the border to the right edge with the PR (if
 // any and the whole title still fits) near its end, then one row of body and
-// the bottom border, with the stage (if any) at its right end. A heavy box has
+// the bottom border, with the context mark (if any) at its left end and the
+// stage (if any) at its right end. A heavy box has
 // an accent bar in that first column, which a status colour on its border
 // can't hide. Every row opens what target opens, but a click on the PR opens
 // the PR.
-func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, target sidePanelRow) []sidePanelRow {
+func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, context contextMark, target sidePanelRow) []sidePanelRow {
 	const boxW = sidePanelWidth - 1
 	edge := lipgloss.RoundedBorder()
 	if b.heavy {
@@ -569,25 +573,39 @@ func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, target si
 		rows[0].prTo = rows[0].prFrom + prW
 	}
 	rows[1].text = margin + border.Render(edge.Left) + body + border.Render(edge.Right)
-	rows[2].text = margin + bottomBorder(edge, border, stage, boxW)
+	rows[2].text = margin + bottomBorder(edge, border, stage, context, boxW)
 
 	return rows
 }
 
-// bottomBorder is a box's bottom border, boxW wide, with the stage (if any) at
-// its right end in its stage colour.
-func bottomBorder(edge lipgloss.Border, border lipgloss.Style, stage string, boxW int) string {
+// bottomBorder is a box's bottom border, boxW wide, with the context mark (if
+// any) at its left end and the stage (if any) at its right end in its stage
+// colour. When both don't fit, the mark drops its token count, so the stage
+// stays whole.
+func bottomBorder(edge lipgloss.Border, border lipgloss.Style, stage string, context contextMark, boxW int) string {
+	head := border.Render(edge.BottomLeft)
+	if context.text != "" {
+		const (
+			markPad  = 3 // the corner and a space on each side of the mark
+			stagePad = 5 // a line, a space on each side of the stage, a line, the corner
+		)
+		text := context.text
+		if lipgloss.Width(stage) > boxW-markPad-lipgloss.Width(text)-stagePad {
+			text = contextGlyph
+		}
+		head += " " + context.st.Render(text) + " "
+	}
+	headW := lipgloss.Width(head)
 	if stage == "" {
-		return border.Render(edge.BottomLeft + strings.Repeat(edge.Bottom, boxW-2) + edge.BottomRight)
+		return head + border.Render(strings.Repeat(edge.Bottom, boxW-headW-1)+edge.BottomRight)
 	}
 
-	// Around the stage: the corner and at least one line before it, a space on
-	// each side, one line and the corner after it.
-	const around = 6
-	stage = truncateTo(stage, boxW-around)
-	line := strings.Repeat(edge.Bottom, boxW-around+1-lipgloss.Width(stage))
+	// After the head: at least one line, a space on each side of the stage, one
+	// line and the corner.
+	stage = truncateTo(stage, boxW-headW-5)
+	line := strings.Repeat(edge.Bottom, boxW-headW-4-lipgloss.Width(stage))
 
-	return border.Render(edge.BottomLeft+line+" ") + stageStyle(stage).Render(stage) + border.Render(" "+edge.Bottom+edge.BottomRight)
+	return head + border.Render(line+" ") + stageStyle(stage).Render(stage) + border.Render(" "+edge.Bottom+edge.BottomRight)
 }
 
 // stageStyle colours a stage by its phase, so it can be read at a glance:

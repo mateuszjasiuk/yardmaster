@@ -309,6 +309,43 @@ func TestCtlStageSetsAndSavesASessionsStage(t *testing.T) {
 	}
 }
 
+func TestCtlSessionStartedFollowsTheNewConversation(t *testing.T) {
+	ws, _, m := stageModel(t)
+	started := func(req ctl.Request) ctl.Response {
+		req.Op = ctl.OpSessionStarted
+		p, ch := pending(req)
+		m.handleCtl(p)
+		return <-ch
+	}
+
+	newID := "4f1c2a9e-0b7d-4e6a-9c3f-2d8b5a7e1f00"
+	if resp := started(ctl.Request{AgentToken: ws.Agents[1].Token, SessionID: newID}); !resp.OK {
+		t.Fatalf("session-started should be accepted: %+v", resp)
+	}
+	if ws.Agents[0].SessionID != "first" || ws.Agents[1].SessionID != newID {
+		t.Fatalf("session ids = %q, %q; want only the second to move", ws.Agents[0].SessionID, ws.Agents[1].SessionID)
+	}
+	saved, _ := m.savedAgents("r/a")
+	if len(saved) != 2 || saved[1].SessionID != newID {
+		t.Fatalf("the new id should be saved, so a restore resumes it: %+v", saved)
+	}
+
+	// ym refuses bad input itself, whatever the hook sent.
+	for _, req := range []ctl.Request{
+		{AgentToken: ws.Agents[1].Token, SessionID: ""},
+		{AgentToken: ws.Agents[1].Token, SessionID: "../../etc/passwd"},
+		{AgentToken: ws.Agents[1].Token, SessionID: strings.Repeat("a", 65)},
+		{AgentToken: "no-such-token", SessionID: "abc"},
+	} {
+		if resp := started(req); resp.OK {
+			t.Errorf("%+v should be refused: %+v", req, resp)
+		}
+	}
+	if ws.Agents[1].SessionID != newID {
+		t.Fatalf("a refused request should leave the id alone, got %q", ws.Agents[1].SessionID)
+	}
+}
+
 func TestCtlStageRefusesBadInput(t *testing.T) {
 	ws, stage, _ := stageModel(t)
 	stage(ctl.Request{Worktree: "r/a", Text: "in review"})

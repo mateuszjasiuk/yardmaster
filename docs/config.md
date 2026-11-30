@@ -81,6 +81,13 @@ charset = "dots"    # dots (braille) | shade | blocks
 speed   = 0.3       # animation rate; 0 freezes the pattern
 width   = 40        # percent of the terminal width; 0 disables the panel
 
+# The plan usage gauge shows in the bar from this percent used (0 always).
+# An idle Claude session whose context has grown to context_hint_tokens gets a
+# ⌫ mark in the session list: a good moment for /clear or /compact. 0 is off.
+[usage]
+threshold           = 50
+context_hint_tokens = 150000
+
 # Stack merges require a confirmation by default. This setting bypasses ym's
 # confirmation; it is not GitHub's "auto-merge when checks pass" feature.
 [stack]

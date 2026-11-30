@@ -18,6 +18,9 @@ const (
 	OpReopen    Op = "reopen"
 	OpRemove    Op = "remove"
 	OpStage     Op = "stage"
+	// OpSessionStarted comes from the SessionStart hook ym gives claude: the
+	// agent's conversation now runs under a new id, after /clear.
+	OpSessionStarted Op = "session-started"
 
 	OpFeatureNew  Op = "feature-new"
 	OpFeatureAdd  Op = "feature-add"
@@ -46,6 +49,8 @@ type Request struct {
 	// AgentToken is the token of the agent session a stage request comes from
 	// (its YM_AGENT); set instead of Worktree when a session sets its own stage.
 	AgentToken string `json:"agent_token,omitempty"`
+	// SessionID is the agent's new conversation id, for session-started.
+	SessionID string `json:"session_id,omitempty"`
 	// Clear removes the stage instead of setting it.
 	Clear bool `json:"clear,omitempty"`
 	// Lines caps how many commits a summary lists (0 = default).
@@ -145,6 +150,12 @@ type AgentInfo struct {
 	Active     bool   `json:"active"`
 	// Stage is what the session says it is at, set with `ym ctl stage`.
 	Stage string `json:"stage,omitempty"`
+	// ContextHint is "warm" or "cold" when the idle session's context has grown
+	// past usage.context_hint_tokens, a good moment for /clear or /compact;
+	// "cold" means the prompt cache expired, so clearing costs nothing extra.
+	// ContextTokens is that context's size, set only with a hint.
+	ContextHint   string `json:"context_hint,omitempty"`
+	ContextTokens int    `json:"context_tokens,omitempty"`
 }
 
 // Summary is the cheap view of one worktree's work: what git knows, plus the

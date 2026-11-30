@@ -30,6 +30,15 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   `pr=#142 merged`. When it shows none because ym couldn't ask GitHub, it says why:
   `pr=?loading` (just started), `pr=?offline`, `pr=?auth` (`gh` not logged in), `pr=?nogh` (`gh`
   not installed) or `pr=?error` (anything else, such as a rate limit). No `pr=` field means no PR.
+- `list` shows `context=210k(warm)` or `context=210k(cold)` on an idle Claude session whose context
+  has grown past `usage.context_hint_tokens`: a good moment for /clear or /compact. `cold` means
+  the prompt cache expired, so the next message re-sends the whole context at full price anyway.
+  In `--json` these are `context_hint` and `context_tokens`. A coordinator can watch its own.
+- `session-started` is not for you to run: ym starts claude with a SessionStart hook that calls it
+  after `/clear` (a new conversation under a new id) and after `/resume` of another conversation. ym
+  then follows the new id, so the session list reads the right transcript and a restore resumes the
+  conversation you are in now.
+  The hook comes through `--settings` and runs next to your own hooks.
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)). It always starts a new conversation, also when a
