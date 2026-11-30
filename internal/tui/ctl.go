@@ -350,6 +350,11 @@ func (m Model) handleCtlSpawned(msg ctlSpawnedMsg) (tea.Model, tea.Cmd) {
 	if msg.feature != "" {
 		joinErr = m.state.AddToFeature(msg.feature, key)
 	}
+	if m.state != nil {
+		// A removed worktree leaves its agents saved. Restoring them for a new one
+		// of the same name would ignore the provider and model asked for.
+		m.state.SetAgents(key, nil, 0)
+	}
 	mm, cmd, err := m.openBackground(key, msg.wt.Path, msg.provider, msg.model, msg.prompt)
 	if err != nil {
 		msg.p.Fail(fmt.Errorf("worktree created at %s but its sessions failed to start: %w", msg.wt.Path, err))

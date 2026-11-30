@@ -675,6 +675,26 @@ func TestUsedAgentNamesSkipsDeletedWorktrees(t *testing.T) {
 	}
 }
 
+func TestCtlSpawnForgetsAgentsOfARemovedWorktree(t *testing.T) {
+	m := ctlModel(t)
+	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys}}
+	m.state.SetAgents("r/c", []state.AgentState{{SessionID: "old", Label: "Onix"}}, 0)
+	t.Cleanup(m.mgr.CloseAll)
+
+	p, ch := pending(ctl.Request{Op: ctl.OpSpawn, Repo: "r", Name: "c"})
+	wt := repo.Worktree{Repo: "r", Name: "c", Path: t.TempDir(), Branch: "c"}
+	mm, _ := m.handleCtlSpawned(ctlSpawnedMsg{p: p, repo: m.groups[0].Repo, name: "c", wt: wt, provider: m.defaultAgentProvider, model: "haiku"})
+	m = mm.(Model)
+
+	if resp := <-ch; !resp.OK {
+		t.Fatalf("spawn: %+v", resp)
+	}
+	ws, _ := m.mgr.Workspace("r/c")
+	if len(ws.Agents) != 1 || ws.Agents[0].SessionID == "old" {
+		t.Fatalf("spawn should start one new agent, got %d, first %q", len(ws.Agents), ws.Agents[0].SessionID)
+	}
+}
+
 func TestCtlSpawnNamesTheAgentFromTheList(t *testing.T) {
 	m := ctlModel(t)
 	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys, AgentNames: []string{"Abra", "Mew"}}}
