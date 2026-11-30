@@ -128,6 +128,17 @@ func TestCtlSpawnRefusesExistingAndBadNames(t *testing.T) {
 	}
 }
 
+func TestCtlSpawnRefusesBadModelNames(t *testing.T) {
+	m := ctlModel(t)
+	for _, model := range []string{"--force", "claude opus", "opus\n"} {
+		p, ch := pending(ctl.Request{Op: ctl.OpSpawn, Repo: "r", Name: "c", Model: model, Text: "x"})
+		m.handleCtl(p)
+		if resp := <-ch; resp.OK || !strings.Contains(resp.Error, "invalid model name") {
+			t.Fatalf("%q: resp %+v", model, resp)
+		}
+	}
+}
+
 func TestCtlStopNeedsOpenWorkspace(t *testing.T) {
 	m := ctlModel(t)
 	p, ch := pending(ctl.Request{Op: ctl.OpStop, Worktree: "r/a"})
@@ -664,6 +675,26 @@ func TestUsedAgentNamesSkipsDeletedWorktrees(t *testing.T) {
 	}
 }
 
+func TestCtlSpawnForgetsAgentsOfARemovedWorktree(t *testing.T) {
+	m := ctlModel(t)
+	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys}}
+	m.state.SetAgents("r/c", []state.AgentState{{SessionID: "old", Label: "Onix"}}, 0)
+	t.Cleanup(m.mgr.CloseAll)
+
+	p, ch := pending(ctl.Request{Op: ctl.OpSpawn, Repo: "r", Name: "c"})
+	wt := repo.Worktree{Repo: "r", Name: "c", Path: t.TempDir(), Branch: "c"}
+	mm, _ := m.handleCtlSpawned(ctlSpawnedMsg{p: p, repo: m.groups[0].Repo, name: "c", wt: wt, provider: m.defaultAgentProvider, model: "haiku"})
+	m = mm.(Model)
+
+	if resp := <-ch; !resp.OK {
+		t.Fatalf("spawn: %+v", resp)
+	}
+	ws, _ := m.mgr.Workspace("r/c")
+	if len(ws.Agents) != 1 || ws.Agents[0].SessionID == "old" {
+		t.Fatalf("spawn should start one new agent, got %d, first %q", len(ws.Agents), ws.Agents[0].SessionID)
+	}
+}
+
 func TestCtlSpawnNamesTheAgentFromTheList(t *testing.T) {
 	m := ctlModel(t)
 	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys, AgentNames: []string{"Abra", "Mew"}}}
@@ -676,11 +707,11 @@ func TestCtlSpawnNamesTheAgentFromTheList(t *testing.T) {
 
 	p, ch := pending(ctl.Request{Op: ctl.OpSpawn, Repo: "r", Name: "c"})
 	wt := repo.Worktree{Repo: "r", Name: "c", Path: t.TempDir(), Branch: "c"}
-	mm, _ := m.handleCtlSpawned(ctlSpawnedMsg{p: p, repo: m.groups[0].Repo, name: "c", wt: wt, provider: m.defaultAgentProvider})
+	mm, _ := m.handleCtlSpawned(ctlSpawnedMsg{p: p, repo: m.groups[0].Repo, name: "c", wt: wt, provider: m.defaultAgentProvider, model: "haiku"})
 	m = mm.(Model)
 
-	if resp := <-ch; !resp.OK || !strings.Contains(resp.Message, "agent named Mew") {
-		t.Fatalf("the reply should name the free agent Mew: %+v", resp)
+	if resp := <-ch; !resp.OK || !strings.Contains(resp.Message, "agent named Mew on model haiku") {
+		t.Fatalf("the reply should name the free agent Mew and its model: %+v", resp)
 	}
 	ws, _ := m.mgr.Workspace("r/c")
 	if got := ws.ActiveAgentSession().Title; got != "Mew" {

@@ -585,11 +585,16 @@ func (c *Controller) PrepareAgentSpec(ctx context.Context, dir string, spec sess
 
 // NewProviderAgentSpec constructs a brand-new provider session. Claude owns a
 // caller-generated UUID from launch; Codex assigns its thread ID after launch,
-// so a fresh Codex spec deliberately starts with an empty SessionID.
-func (c *Controller) NewProviderAgentSpec(provider agent.Provider, label, prompt string) (session.Spec, error) {
+// so a fresh Codex spec deliberately starts with an empty SessionID. An empty
+// model leaves the choice to the CLI.
+func (c *Controller) NewProviderAgentSpec(provider agent.Provider, label, model, prompt string) (session.Spec, error) {
 	providerCfg, err := c.providerConfig(provider)
 	if err != nil {
 		return session.Spec{}, err
+	}
+	if model != "" {
+		// After the configured args, and cloned so the config stays as it was.
+		providerCfg.Args = append(slices.Clone(providerCfg.Args), "--model", model)
 	}
 
 	switch provider {
@@ -618,7 +623,7 @@ func (c *Controller) RestoreProviderAgentSpec(provider agent.Provider, id, label
 	// stopped. Relaunch that entry as a fresh session rather than constructing a
 	// malformed resume command with an empty identifier.
 	if id == "" {
-		return c.NewProviderAgentSpec(provider, label, prompt)
+		return c.NewProviderAgentSpec(provider, label, "", prompt)
 	}
 	providerCfg, err := c.providerConfig(provider)
 	if err != nil {

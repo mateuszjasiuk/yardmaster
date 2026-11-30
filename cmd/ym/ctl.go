@@ -18,7 +18,8 @@ Talk to the running ym. Worktrees are named "repo/name".
 
   list [--json] [--feature REPO/NAME]   every worktree (or one feature's), with open agents and status
   summary <repo/name> [--json] [-n N]   commits, diffstat, queue, and the agent's last message
-  spawn <repo> <name> [--base REF] [--provider claude|codex] [--feature NAME] [--prompt TEXT | -]
+  spawn <repo> <name> [--base REF] [--provider claude|codex] [--model NAME]
+                                        [--feature NAME] [--prompt TEXT | -]
                                         create a worktree and start an agent on the prompt
   send <repo/name> [TEXT | -]           message the worktree's agent (queued until it is idle)
   interrupt <repo/name>                 press Escape in the worktree's agent
@@ -107,6 +108,13 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 		case "--provider":
 			if req.Provider, err = next(a); err != nil {
 				return req, false, err
+			}
+		case "--model":
+			if req.Model, err = next(a); err != nil {
+				return req, false, err
+			}
+			if req.Model == "" {
+				return req, false, fmt.Errorf("--model requires a value")
 			}
 		case "--feature":
 			if req.Feature, err = next(a); err != nil {
@@ -202,6 +210,9 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	}
 	if worktreeFlag != "" && req.Op != ctl.OpStage {
 		return req, false, fmt.Errorf("--worktree is only for stage")
+	}
+	if req.Model != "" && req.Op != ctl.OpSpawn {
+		return req, false, fmt.Errorf("--model is only for spawn")
 	}
 	if req.Feature != "" && req.Op != ctl.OpSpawn && !strings.Contains(req.Feature, "/") {
 		return req, false, fmt.Errorf("feature %q should be written as repo/name", req.Feature)

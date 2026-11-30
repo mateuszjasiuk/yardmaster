@@ -92,6 +92,7 @@ can run it too:
 ```sh
 ym ctl list                                  # every worktree, its agents and their status
 ym ctl spawn myrepo fix-login --prompt "Fix the redirect loop after login"
+ym ctl spawn myrepo find-usages --model haiku --prompt "List every caller of parseToken"
 ym ctl send myrepo/fix-login "Add a test for the expired-token case"
 ym ctl summary myrepo/fix-login              # commits, diffstat, last agent message
 ym ctl stop myrepo/fix-login                 # close its sessions, keep the worktree
