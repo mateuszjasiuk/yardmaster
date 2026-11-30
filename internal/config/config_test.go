@@ -291,6 +291,29 @@ func TestLoadUsageNegativeClamped(t *testing.T) {
 	}
 }
 
+func TestLoadContextHintTokens(t *testing.T) {
+	if got := loadTOML(t, "").Usage.ContextHintTokens; got != 150000 {
+		t.Fatalf("default context_hint_tokens = %d, want 150000", got)
+	}
+	if got := loadTOML(t, "[usage]\ncontext_hint_tokens = 0\n").Usage.ContextHintTokens; got != 0 {
+		t.Fatalf("context_hint_tokens = %d, want 0 (off)", got)
+	}
+}
+
+func TestLoadContextHintTokensNegativeFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	content := "root = " + strconv.Quote(dir) + "\n[usage]\ncontext_hint_tokens = -1\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YM_CONFIG", path)
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "context_hint_tokens") {
+		t.Fatalf("Load err = %v, want a context_hint_tokens error", err)
+	}
+}
+
 func TestStackAutoMergeDefaultsSafeAndLoadsOptIn(t *testing.T) {
 	if Default().Stack.AutoMerge {
 		t.Fatal("stack.auto_merge must default to false")
