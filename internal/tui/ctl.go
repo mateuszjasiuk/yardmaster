@@ -643,7 +643,7 @@ func (m Model) ctlSessionStarted(p *ctl.Pending) (tea.Model, tea.Cmd) {
 
 	key, s, found := m.agentByToken(p.Req.AgentToken)
 	if !found {
-		p.Fail(fmt.Errorf("this ym hosts no agent session %s", p.Req.AgentToken))
+		p.Fail(fmt.Errorf("this ym hosts no agent session with that token (is YM_SOCKET another ym's?)"))
 		return m, nil
 	}
 	if normalizedProvider(s.Provider) != agent.Claude {
