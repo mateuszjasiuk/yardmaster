@@ -370,6 +370,9 @@ func formatWorktree(wt ctl.WorktreeInfo) string {
 		if a.Stage != "" {
 			b.WriteString(" [" + a.Stage + "]")
 		}
+		if a.ContextHint != "" {
+			b.WriteString(fmt.Sprintf(" context=%dk(%s)", a.ContextTokens/1000, a.ContextHint))
+		}
 	}
 	if wt.Queued > 0 {
 		b.WriteString(fmt.Sprintf("  queued=%d", wt.Queued))

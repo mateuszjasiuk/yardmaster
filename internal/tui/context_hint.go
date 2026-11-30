@@ -64,13 +64,13 @@ func (m Model) pollContextCmd() tea.Cmd {
 	}
 }
 
-// contextHint is the mark for an agent session: none while it works, as it
-// can't be cleared mid-turn, and for sessions ym has no reading of.
-func (m Model) contextHint(a boardRow) (contextuse.Reading, contextuse.Hint) {
-	if !m.contextHintsOn() || a.busy || a.starting || a.provider != agent.Claude {
+// contextHint is the mark for an agent session: none while it works or starts,
+// as it can't be cleared mid-turn, and for sessions ym has no reading of.
+func (m Model) contextHint(provider agent.Provider, sessionID string, working bool) (contextuse.Reading, contextuse.Hint) {
+	if !m.contextHintsOn() || working || provider != agent.Claude {
 		return contextuse.Reading{}, contextuse.HintNone
 	}
-	r, ok := m.contextReadings[a.sessionID]
+	r, ok := m.contextReadings[sessionID]
 	if !ok {
 		return contextuse.Reading{}, contextuse.HintNone
 	}

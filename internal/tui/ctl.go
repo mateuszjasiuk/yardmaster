@@ -12,6 +12,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
+	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
@@ -179,11 +180,17 @@ func (m Model) ctlAgents(key string) (open bool, agents []ctl.AgentInfo) {
 	for i, s := range ws.Agents {
 		pid := s.Pid()
 		st := m.agentStatus[pid]
-		agents = append(agents, ctl.AgentInfo{
-			Provider: providerName(normalizedProvider(s.Provider)), Label: s.Title,
+		provider := normalizedProvider(s.Provider)
+		reading, hint := m.contextHint(provider, s.SessionID, st.Status == "busy" || s.Starting())
+		info := ctl.AgentInfo{
+			Provider: providerName(provider), Label: s.Title,
 			SessionID: s.SessionID, Pid: pid, Status: st.Status, WaitingFor: st.WaitingFor,
-			Active: i == ws.ActiveAgent, Stage: s.Stage,
-		})
+			Active: i == ws.ActiveAgent, Stage: s.Stage, ContextHint: hint.String(),
+		}
+		if hint != contextuse.HintNone {
+			info.ContextTokens = reading.Tokens
+		}
+		agents = append(agents, info)
 	}
 	return true, agents
 }

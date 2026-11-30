@@ -142,6 +142,17 @@ func TestFormatWorktree(t *testing.T) {
 	}
 }
 
+func TestFormatWorktreeShowsTheContextHint(t *testing.T) {
+	wt := ctl.WorktreeInfo{
+		Key: "r/a", Name: "a", Open: true,
+		Agents: []ctl.AgentInfo{{Provider: "claude", Label: "Pikachu", Status: "idle", ContextHint: "cold", ContextTokens: 212345}},
+	}
+	want := `r/a  open  claude:Pikachu=idle context=212k(cold)`
+	if got := formatWorktree(wt); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestFormatWorktreeShowsGhStack(t *testing.T) {
 	got := formatWorktree(ctl.WorktreeInfo{Key: "r/a", Stack: 7, StackIndex: 4, StackTotal: 5, PR: 11})
 	if !strings.Contains(got, "stack=#7 4/5  pr=#11") {

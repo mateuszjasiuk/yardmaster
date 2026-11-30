@@ -30,6 +30,10 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   `pr=#142 merged`. When it shows none because ym couldn't ask GitHub, it says why:
   `pr=?loading` (just started), `pr=?offline`, `pr=?auth` (`gh` not logged in), `pr=?nogh` (`gh`
   not installed) or `pr=?error` (anything else, such as a rate limit). No `pr=` field means no PR.
+- `list` shows `context=210k(warm)` or `context=210k(cold)` on an idle Claude session whose context
+  has grown past `usage.context_hint_tokens`: a good moment for /clear or /compact. `cold` means
+  the prompt cache expired, so the next message re-sends the whole context at full price anyway.
+  In `--json` these are `context_hint` and `context_tokens`. A coordinator can watch its own.
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)). It always starts a new conversation, also when a

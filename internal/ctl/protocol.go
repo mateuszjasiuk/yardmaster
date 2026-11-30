@@ -145,6 +145,12 @@ type AgentInfo struct {
 	Active     bool   `json:"active"`
 	// Stage is what the session says it is at, set with `ym ctl stage`.
 	Stage string `json:"stage,omitempty"`
+	// ContextHint is "warm" or "cold" when the idle session's context has grown
+	// past usage.context_hint_tokens, a good moment for /clear or /compact;
+	// "cold" means the prompt cache expired, so clearing costs nothing extra.
+	// ContextTokens is that context's size, set only with a hint.
+	ContextHint   string `json:"context_hint,omitempty"`
+	ContextTokens int    `json:"context_tokens,omitempty"`
 }
 
 // Summary is the cheap view of one worktree's work: what git knows, plus the

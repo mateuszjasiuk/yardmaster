@@ -49,6 +49,19 @@ func TestSidePanelMarksAnExpiredCacheInRed(t *testing.T) {
 	}
 }
 
+func TestCtlListReportsTheContextHint(t *testing.T) {
+	m := contextModel(t, 210000, time.Now().Add(-2*time.Hour))
+
+	_, agents := m.ctlAgents("repo/alpha")
+	if agents[0].ContextHint != "cold" || agents[0].ContextTokens != 210000 {
+		t.Fatalf("agent = %+v, want a cold hint with 210000 tokens", agents[0])
+	}
+	_, agents = m.ctlAgents("repo/beta")
+	if agents[0].ContextHint != "" || agents[0].ContextTokens != 0 {
+		t.Fatalf("a session without a reading should have no hint, got %+v", agents[0])
+	}
+}
+
 func TestSidePanelHidesTheMarkWhileTheAgentWorks(t *testing.T) {
 	m := contextModel(t, 210000, time.Now())
 	ws, _ := m.mgr.Workspace("repo/alpha")
