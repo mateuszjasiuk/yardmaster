@@ -145,3 +145,11 @@ func TestCacheRereadsOnlyAChangedFile(t *testing.T) {
 		t.Fatalf("after append Tokens = %d, want 5012", r.Tokens)
 	}
 }
+
+func TestShortTokens(t *testing.T) {
+	for n, want := range map[int]string{150000: "150k", 999999: "999k", 1_250_000: "1.2M"} {
+		if got := ShortTokens(n); got != want {
+			t.Errorf("ShortTokens(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -47,6 +48,15 @@ func (h Hint) String() string {
 	default:
 		return ""
 	}
+}
+
+// ShortTokens writes a token count short: "210k", "1.2M".
+func ShortTokens(n int) string {
+	if n >= 1_000_000 {
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	}
+
+	return fmt.Sprintf("%dk", n/1000)
 }
 
 // HintFor is the mark for r at now. threshold 0 turns the mark off.

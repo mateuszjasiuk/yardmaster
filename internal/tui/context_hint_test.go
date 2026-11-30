@@ -104,14 +104,6 @@ func TestBottomBorderKeepsALongStageWhole(t *testing.T) {
 	}
 }
 
-func TestFormatTokens(t *testing.T) {
-	for n, want := range map[int]string{150000: "150k", 999999: "999k", 1_250_000: "1.2M"} {
-		if got := formatTokens(n); got != want {
-			t.Errorf("formatTokens(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestPollContextReadsTheOpenSessionsTranscripts(t *testing.T) {
 	m := stripModel(t, 140, "alpha")
 	m.ctrl.cfg.Usage.ContextHintTokens = 150000

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -45,9 +44,6 @@ func (m Model) pollContextCmd() tea.Cmd {
 	}
 
 	ctrl, cache := m.ctrl, m.contextCache
-	if cache == nil {
-		cache = &contextuse.Cache{}
-	}
 	return func() tea.Msg {
 		readings := make(map[string]contextuse.Reading, len(targets))
 		for _, t := range targets {
@@ -91,23 +87,15 @@ type contextMark struct {
 
 // newContextMark is the mark for a reading and its hint.
 func newContextMark(r contextuse.Reading, hint contextuse.Hint) contextMark {
-	switch hint {
-	case contextuse.HintWarm:
-		return contextMark{text: contextGlyph + " " + formatTokens(r.Tokens), st: dirtyStyle}
-	case contextuse.HintCold:
-		return contextMark{text: contextGlyph + " " + formatTokens(r.Tokens), st: boldRed}
-	default:
+	if hint == contextuse.HintNone {
 		return contextMark{}
 	}
-}
-
-// formatTokens writes a token count short: "210k", "1.2M".
-func formatTokens(n int) string {
-	if n >= 1_000_000 {
-		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	st := dirtyStyle
+	if hint == contextuse.HintCold {
+		st = boldRed
 	}
 
-	return fmt.Sprintf("%dk", n/1000)
+	return contextMark{text: contextGlyph + " " + contextuse.ShortTokens(r.Tokens), st: st}
 }
 
 // contextTargets lists the open Claude sessions that have a session id, with

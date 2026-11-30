@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
@@ -408,7 +409,7 @@ func formatWorktree(wt ctl.WorktreeInfo) string {
 			b.WriteString(" [" + a.Stage + "]")
 		}
 		if a.ContextHint != "" {
-			b.WriteString(fmt.Sprintf(" context=%dk(%s)", a.ContextTokens/1000, a.ContextHint))
+			b.WriteString(fmt.Sprintf(" context=%s(%s)", contextuse.ShortTokens(a.ContextTokens), a.ContextHint))
 		}
 	}
 	if wt.Queued > 0 {
