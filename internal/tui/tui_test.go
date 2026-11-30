@@ -4085,7 +4085,7 @@ func TestClaudeRenameShowsAndIsSavedOnce(t *testing.T) {
 	a := m.current.ws.Agents[0]
 	pid := a.Pid()
 
-	if cmd := m.syncAgentNames(map[int]AgentStatus{pid: {Status: "idle"}}); cmd != nil || a.Title == "" {
+	if cmd := m.syncClaudeSessions(map[int]AgentStatus{pid: {Status: "idle"}}); cmd != nil || a.Title == "" {
 		t.Fatalf("an empty name should keep ym's label %q and save nothing", a.Title)
 	}
 
@@ -4098,7 +4098,7 @@ func TestClaudeRenameShowsAndIsSavedOnce(t *testing.T) {
 	if len(saved) != 1 || saved[0].Label != "Mewtwo" {
 		t.Fatalf("the new name should be saved as the label, got %+v", saved)
 	}
-	if cmd := m.syncAgentNames(map[int]AgentStatus{pid: {Status: "idle", Name: "Mewtwo"}}); cmd != nil {
+	if cmd := m.syncClaudeSessions(map[int]AgentStatus{pid: {Status: "idle", Name: "Mewtwo"}}); cmd != nil {
 		t.Fatal("an unchanged name should not write state again")
 	}
 

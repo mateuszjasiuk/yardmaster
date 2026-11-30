@@ -21,6 +21,12 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
 - Messages sent with `send` are queued and delivered when the worktree's agent is idle, so they
   never land in the middle of a turn or on a permission prompt. A `send` to a worktree that is not
   open opens it in the background with the message as the first prompt.
+- Messages that wait together arrive as one, except slash commands. A message that starts with
+  `/name` (a file path such as `/tmp/x` doesn't count) is delivered alone and in order, so an
+  agent can queue `/clear` and then a prompt, also to itself. For Claude, ym types the name and
+  pastes the text after it, because Claude doesn't run a command inside a paste of more than a few
+  lines. After `/clear` the next message follows within a few seconds. A command that starts
+  neither a turn nor a new conversation (`/rename`) holds the next message for about 20 seconds.
 - They also wait while you are typing in that agent, so they never land in your own half-written
   message. ym can't read the input box, so it goes by your keys: any key marks a draft, and the
   mark goes when the agent starts the turn after your Enter, after `/clear` or `/resume`, or on

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -44,13 +45,18 @@ type ctlSpawnedMsg struct {
 // giving the agent's input time to take the paste as one block.
 type ctlEnterMsg struct{ s *session.Session }
 
-// queueRetry is how long a delivered message is trusted to have started a
-// turn before the queue tries the next one. The status poll normally sees the
-// agent go busy well within it; the limit only matters when a paste was lost.
+// queueRetry is how long the queue waits for a sign that a delivery was taken
+// before it tries the next one. The status poll normally sees the agent go busy,
+// or on a new session id after /clear, well within it. The limit matters when a
+// paste was lost, or for a command that shows neither.
 const queueRetry = 20 * time.Second
 
 // enterDelay separates the paste from the Enter that submits it.
 const enterDelay = 250 * time.Millisecond
+
+// commandName matches a slash command's name. A second slash makes the word a
+// file path instead.
+var commandName = regexp.MustCompile(`^/[A-Za-z][A-Za-z0-9_:.-]*$`)
 
 // WithCtl attaches the control socket server. Init starts reading from it.
 func (m Model) WithCtl(srv *ctl.Server) Model {
@@ -642,17 +648,18 @@ func (m *Model) deliverQueued() tea.Cmd {
 		if wait != waitNone {
 			continue
 		}
-		queued := m.state.Drain(key)
-		if len(queued) == 0 {
+		waiting := m.state.Queue(key)
+		if len(waiting) == 0 {
 			continue
 		}
+		delivery := m.state.Take(key, deliverySize(waiting))
 		if m.queueSent == nil {
 			m.queueSent = map[string]time.Time{}
 		}
 		m.queueSent[key] = time.Now()
-		// Everything queued goes as one message, so a burst of notes costs the
-		// agent one turn instead of one per note.
-		s.Paste(strings.Join(queued, "\n\n"))
+		// Notes next to each other go as one message, so a burst of them costs
+		// the agent one turn instead of one per note.
+		fillInput(s, strings.Join(delivery, "\n\n"))
 		cmds = append(cmds, tea.Tick(enterDelay, func(time.Time) tea.Msg { return ctlEnterMsg{s: s} }))
 		cmds = append(cmds, m.flashCmd("delivered queued message to "+key))
 	}
@@ -660,6 +667,52 @@ func (m *Model) deliverQueued() tea.Cmd {
 		return nil
 	}
 	return tea.Batch(append(cmds, m.writeStateCmd())...)
+}
+
+// deliverySize is how many of the waiting messages go in the next delivery: a
+// command alone, as the agent reads whatever follows it as its arguments, else
+// every message up to the next command.
+func deliverySize(waiting []string) int {
+	n := slices.IndexFunc(waiting, func(message string) bool {
+		_, _, isCommand := splitCommand(message)
+		return isCommand
+	})
+	switch n {
+	case -1:
+		return len(waiting)
+	case 0:
+		return 1
+	}
+
+	return n
+}
+
+// splitCommand splits a message that starts with a slash command into the
+// command's name and the text after it.
+func splitCommand(message string) (name, rest string, ok bool) {
+	name = message
+	if end := strings.IndexFunc(message, unicode.IsSpace); end >= 0 {
+		name, rest = message[:end], strings.TrimLeftFunc(message[end:], unicode.IsSpace)
+	}
+	if !commandName.MatchString(name) {
+		return "", "", false
+	}
+
+	return name, rest, true
+}
+
+// fillInput puts message into agent s's input box, ready for Enter.
+func fillInput(s *session.Session, message string) {
+	name, rest, isCommand := splitCommand(message)
+	// Claude does not run a command inside a paste of more than a few lines, so
+	// its name is typed. Codex has not been checked and gets one paste.
+	if isCommand && rest != "" && normalizedProvider(s.Provider) == agent.Claude {
+		s.Type(name + " ")
+		s.Paste(rest)
+		return
+	}
+
+	s.Paste(message)
 }
 
 func (m Model) handleCtlEnter(msg ctlEnterMsg) (tea.Model, tea.Cmd) {

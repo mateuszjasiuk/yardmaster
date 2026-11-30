@@ -126,16 +126,21 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 	}
 }
 
-func TestDrainQueue(t *testing.T) {
+func TestTakeFromQueue(t *testing.T) {
 	s := &State{Queues: map[string][]string{}}
 	s.Enqueue("k", "one")
 	s.Enqueue("k", "two")
-	got := s.Drain("k")
+	s.Enqueue("k", "three")
+	got := s.Take("k", 2)
 	if len(got) != 2 || got[0] != "one" || got[1] != "two" {
-		t.Fatalf("drained %q, want [one two]", got)
+		t.Fatalf("took %q, want [one two]", got)
 	}
+	if left := s.Queue("k"); len(left) != 1 || left[0] != "three" {
+		t.Fatalf("left %q, want [three]", left)
+	}
+	s.Take("k", 1)
 	if _, ok := s.Queues["k"]; ok {
-		t.Fatal("drain should remove the key")
+		t.Fatal("taking the last message should remove the key")
 	}
 }
 

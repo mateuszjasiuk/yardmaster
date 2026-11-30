@@ -169,11 +169,16 @@ func (s *State) ClearQueue(key string) { delete(s.Queues, key) }
 // SetOpen records which workspaces are open right now.
 func (s *State) SetOpen(keys []string) { s.Open = append([]string(nil), keys...) }
 
-// Drain removes and returns every pending message for key, in order.
-func (s *State) Drain(key string) []string {
+// Take removes and returns the first n pending messages for key, in order. n
+// must not be more than are waiting.
+func (s *State) Take(key string, n int) []string {
 	q := s.Queues[key]
-	delete(s.Queues, key)
-	return q
+	if n == len(q) {
+		delete(s.Queues, key)
+	} else {
+		s.Queues[key] = q[n:]
+	}
+	return q[:n]
 }
 
 // normalizeAgents migrates state written before providers were persisted.

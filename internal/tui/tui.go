@@ -1975,12 +1975,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.agentStatus = nextStatus
 		}
-		rename := m.syncAgentNames(msg.byPid)
+		synced := m.syncClaudeSessions(msg.byPid)
 		// Fresh statuses may have freed an agent for its next queued message.
 		// deliverQueued pops the queue, so it runs before m is returned.
 		deliver := m.deliverQueued()
 		fetchPRs := m.startSessionPRFetches()
-		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, rename, fetchPRs)
+		return m, tea.Batch(m.scheduleStatusTick(), flashTick, deliver, synced, fetchPRs)
 
 	case usageTickMsg:
 		if !m.usageEnabled() {
@@ -3910,29 +3910,41 @@ func (m *Model) persistAgents(key string) {
 	m.state.SetAgents(key, agents, active)
 }
 
-// syncAgentNames gives each hosted Claude agent the name Claude polls for it,
-// so a /rename in the agent shows in ym and is saved as its label. It returns
-// the state write when a name changed, else nil.
-func (m *Model) syncAgentNames(byPid map[int]AgentStatus) tea.Cmd {
+// syncClaudeSessions gives each hosted Claude agent the name and session id
+// Claude polls for it, so a /rename shows in ym and is saved as its label, and
+// a restore opens the conversation a /clear or /resume moved to. A new id also
+// shows that the active agent took what the queue delivered: /clear starts no
+// turn the poll can see. It returns the state write when something changed, else
+// nil.
+func (m *Model) syncClaudeSessions(byPid map[int]AgentStatus) tea.Cmd {
 	var changed []string
 	for _, key := range m.mgr.Keys() {
 		ws, ok := m.mgr.Workspace(key)
 		if !ok {
 			continue
 		}
-		renamed := false
+		synced := false
 		for _, s := range ws.Agents {
 			if normalizedProvider(s.Provider) != agent.Claude {
 				continue
 			}
 			st, ok := byPid[s.Pid()]
-			if !ok || st.Name == "" || st.Name == s.Title {
+			if !ok {
 				continue
 			}
-			s.Title = st.Name
-			renamed = true
+			if st.Name != "" && st.Name != s.Title {
+				s.Title = st.Name
+				synced = true
+			}
+			if st.SessionID != "" && st.SessionID != s.SessionID {
+				s.SessionID = st.SessionID
+				synced = true
+				if s == ws.ActiveAgentSession() {
+					delete(m.queueSent, key)
+				}
+			}
 		}
-		if renamed {
+		if synced {
 			changed = append(changed, key)
 		}
 	}
