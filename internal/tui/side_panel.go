@@ -585,9 +585,12 @@ func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, context c
 func bottomBorder(edge lipgloss.Border, border lipgloss.Style, stage string, context contextMark, boxW int) string {
 	head := border.Render(edge.BottomLeft)
 	if context.text != "" {
+		const (
+			markPad  = 3 // the corner and a space on each side of the mark
+			stagePad = 5 // a line, a space on each side of the stage, a line, the corner
+		)
 		text := context.text
-		// The corner, a space on each side of the mark, and the room the stage needs.
-		if lipgloss.Width(stage) > boxW-3-lipgloss.Width(text)-5 {
+		if lipgloss.Width(stage) > boxW-markPad-lipgloss.Width(text)-stagePad {
 			text = contextGlyph
 		}
 		head += " " + context.st.Render(text) + " "
