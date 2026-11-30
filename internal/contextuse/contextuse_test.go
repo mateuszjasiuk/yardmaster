@@ -101,6 +101,15 @@ func TestReadFileMissing(t *testing.T) {
 	}
 }
 
+func TestReadFileLineTooLong(t *testing.T) {
+	huge := `{"type":"user","usage":"` + strings.Repeat("x", 33<<20) + `"}`
+	path := writeTranscript(t, assistant("2026-11-30T10:00:00Z", 2, 180000, 0, 10, 0, 0), huge)
+
+	if _, ok, err := ReadFile(path); ok || err == nil {
+		t.Fatalf("ReadFile = %v, %v; want an error rather than the turn before the long line", ok, err)
+	}
+}
+
 func TestHintFor(t *testing.T) {
 	at := time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
 	big := Reading{Tokens: 200000, At: at, TTL: time.Hour}
@@ -147,7 +156,7 @@ func TestCacheRereadsOnlyAChangedFile(t *testing.T) {
 }
 
 func TestShortTokens(t *testing.T) {
-	for n, want := range map[int]string{150000: "150k", 999999: "999k", 1_250_000: "1.2M"} {
+	for n, want := range map[int]string{850: "850", 150000: "150k", 999999: "999k", 1_250_000: "1.2M"} {
 		if got := ShortTokens(n); got != want {
 			t.Errorf("ShortTokens(%d) = %q, want %q", n, got, want)
 		}

@@ -50,13 +50,16 @@ func (h Hint) String() string {
 	}
 }
 
-// ShortTokens writes a token count short: "210k", "1.2M".
+// ShortTokens writes a token count short: "850", "210k", "1.2M".
 func ShortTokens(n int) string {
-	if n >= 1_000_000 {
+	switch {
+	case n >= 1_000_000:
 		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1000:
+		return fmt.Sprintf("%dk", n/1000)
+	default:
+		return fmt.Sprint(n)
 	}
-
-	return fmt.Sprintf("%dk", n/1000)
 }
 
 // HintFor is the mark for r at now. threshold 0 turns the mark off.
@@ -96,14 +99,13 @@ func ReadFile(path string) (r Reading, ok bool, err error) {
 	size := info.Size()
 
 	if size > tailBytes {
-		r, ok = scan(io.NewSectionReader(f, size-tailBytes, tailBytes), true)
-		if ok {
-			return r, true, nil
+		r, ok, err = scan(io.NewSectionReader(f, size-tailBytes, tailBytes), true)
+		if ok || err != nil {
+			return r, ok, err
 		}
 	}
-	r, ok = scan(io.NewSectionReader(f, 0, size), false)
 
-	return r, ok, nil
+	return scan(io.NewSectionReader(f, 0, size), false)
 }
 
 // line is the part of one transcript line ym reads.
@@ -132,8 +134,9 @@ type line struct {
 
 // scan finds the last turn of the main conversation in r. A compact after it
 // leaves only the summary in the context. midFile drops the first line, which
-// the cut may have split.
-func scan(r io.Reader, midFile bool) (Reading, bool) {
+// the cut may have split. A line too long to scan is an error rather than an
+// old reading.
+func scan(r io.Reader, midFile bool) (Reading, bool, error) {
 	var (
 		last  Reading
 		found bool
@@ -170,8 +173,11 @@ func scan(r io.Reader, midFile bool) (Reading, bool) {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return Reading{}, false, err
+	}
 	if !found {
-		return Reading{}, false
+		return Reading{}, false, nil
 	}
 
 	last.TTL = ttl
@@ -179,7 +185,7 @@ func scan(r io.Reader, midFile bool) (Reading, bool) {
 		last.TTL = defaultTTL
 	}
 
-	return last, true
+	return last, true, nil
 }
 
 // Cache keeps the last reading of each transcript and reads a file again only
