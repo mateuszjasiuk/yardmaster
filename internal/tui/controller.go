@@ -799,9 +799,10 @@ func (c *Controller) resumeClaudeAgentSpec(providerCfg config.AgentProvider, id,
 }
 
 // clearHookArgs add a SessionStart hook to claude's own settings (its hooks run
-// next to the user's): /clear starts a new conversation under a new id, and the
-// hook tells ym that id, so the session list and a restore follow it. Without
-// ym's own path there is nothing to run, and ym keeps the old id.
+// next to the user's): /clear, and /resume of another conversation, switch to a
+// conversation under another id, and the hook tells ym that id, so the session
+// list and a restore follow it. The timeout keeps a stuck ym from holding up
+// /clear. Without ym's own path there is nothing to run, and ym keeps the old id.
 func clearHookArgs() []string {
 	self, err := os.Executable()
 	if err != nil {
@@ -810,8 +811,8 @@ func clearHookArgs() []string {
 	command := shellQuote(self) + " ctl session-started"
 	settings, err := json.Marshal(map[string]any{"hooks": map[string]any{
 		"SessionStart": []any{map[string]any{
-			"matcher": "clear",
-			"hooks":   []any{map[string]any{"type": "command", "command": command}},
+			"matcher": "clear|resume",
+			"hooks":   []any{map[string]any{"type": "command", "command": command, "timeout": 5}},
 		}},
 	}})
 	if err != nil {

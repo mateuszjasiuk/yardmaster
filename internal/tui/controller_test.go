@@ -541,13 +541,14 @@ func clearHookSettings(t *testing.T) string {
 	return args[1]
 }
 
-func TestClearHookRunsYmOnClearOnly(t *testing.T) {
+func TestClearHookRunsYmOnClearAndResume(t *testing.T) {
 	var settings struct {
 		Hooks struct {
 			SessionStart []struct {
 				Matcher string `json:"matcher"`
 				Hooks   []struct {
 					Type, Command string
+					Timeout       int
 				} `json:"hooks"`
 			} `json:"SessionStart"`
 		} `json:"hooks"`
@@ -557,8 +558,8 @@ func TestClearHookRunsYmOnClearOnly(t *testing.T) {
 	}
 
 	starts := settings.Hooks.SessionStart
-	if len(starts) != 1 || starts[0].Matcher != "clear" || len(starts[0].Hooks) != 1 {
-		t.Fatalf("SessionStart = %+v, want one hook matching clear", starts)
+	if len(starts) != 1 || starts[0].Matcher != "clear|resume" || len(starts[0].Hooks) != 1 || starts[0].Hooks[0].Timeout != 5 {
+		t.Fatalf("SessionStart = %+v, want one hook matching clear and resume, with a 5 s timeout", starts)
 	}
 	self, _ := os.Executable()
 	if want := shellQuote(self) + " ctl session-started"; starts[0].Hooks[0].Command != want {
