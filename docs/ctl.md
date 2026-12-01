@@ -59,7 +59,7 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
 - `stage` sets a short word for what a session is at (`plan`, `step 2`, `review`), at most 16
   characters, shown in the session list's box and in `ym ctl list`. In the box, the stage is coloured by
   its phase: planning (`plan`, `design grill`, `plan review`), building (`step N`, `fixes`),
-  checking (`review`, `ready`, `grill`) and `QA`. `done` is gray, and any other
+  checking (`review`, `ready`, `grill`) and `manual flows`. `done` is gray, and any other
   word is white, so it stands out. Run from an agent, it is for
   that agent's own session: ym gives each agent it starts a `YM_AGENT` token. With `--worktree`,
   it is for that worktree's active session. `--clear` removes it. ym keeps it with the session, so it
