@@ -797,6 +797,9 @@ func CreateWorktree(r Repo, relPath, branch, baseRef string) (Worktree, error) {
 		}
 	}
 	if _, err := gitWithLimit(r.Path, -1, worktreeAddTimeout, args...); err != nil {
+		if errors.Is(err, errTimedOut) {
+			return Worktree{}, removeUnfinishedWorktree(r, abs, branch, !branchExists)
+		}
 		return Worktree{}, err
 	}
 	return Worktree{
@@ -825,12 +828,48 @@ func RemoveWorktree(r Repo, wt Worktree, deleteBranch bool) error {
 	} else if locked {
 		return fmt.Errorf("worktree %s is locked; run `git worktree unlock` first", wt.Path)
 	}
-	trash, err := os.MkdirTemp(filepath.Dir(wt.Path), "."+filepath.Base(wt.Path)+".removing-")
+	if err := removeWorktreeFolder(r, wt.Path); err != nil {
+		return err
+	}
+	if deleteBranch && wt.Branch != "" {
+		if _, err := Git(r.Path, "branch", "-D", wt.Branch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeUnfinishedWorktree undoes a `git worktree add` that ran past its limit
+// and was killed: it drops git's "initializing" lock, the folder and git's
+// record of it, and the branch when this create made it (createdBranch). A
+// half checkout looks like a normal worktree with a big diff, so it is not kept.
+// The returned error always reports the timeout.
+func removeUnfinishedWorktree(r Repo, path, branch string, createdBranch bool) error {
+	timedOut := fmt.Sprintf("creating %s timed out after %s", filepath.Base(path), formatLimit(worktreeAddTimeout))
+
+	// git may have been killed before it wrote the lock, so unlock can fail.
+	_, _ = Git(r.Path, "worktree", "unlock", path)
+	err := removeWorktreeFolder(r, path)
+	if err == nil && createdBranch {
+		err = deleteBranchIfExists(r, branch)
+	}
+	if err != nil {
+		return fmt.Errorf("%s, and removing the unfinished worktree failed: %w", timedOut, err)
+	}
+
+	return fmt.Errorf("%s; ym removed the unfinished worktree", timedOut)
+}
+
+// removeWorktreeFolder moves the worktree folder at path aside, lets `git
+// worktree prune` forget it, and deletes the folder in the background. The
+// worktree must not be locked: prune skips locked worktrees.
+func removeWorktreeFolder(r Repo, path string) error {
+	trash, err := os.MkdirTemp(filepath.Dir(path), "."+filepath.Base(path)+".removing-")
 	if err != nil {
 		return err
 	}
-	moved := filepath.Join(trash, filepath.Base(wt.Path))
-	if err := os.Rename(wt.Path, moved); err != nil {
+	moved := filepath.Join(trash, filepath.Base(path))
+	if err := os.Rename(path, moved); err != nil {
 		os.Remove(trash)
 		// A folder that is already gone only needs the prune below.
 		if !errors.Is(err, os.ErrNotExist) {
@@ -838,17 +877,24 @@ func RemoveWorktree(r Repo, wt Worktree, deleteBranch bool) error {
 		}
 	}
 	if _, err := Git(r.Path, "worktree", "prune"); err != nil {
-		os.Rename(moved, wt.Path)
+		os.Rename(moved, path)
 		os.Remove(trash)
 		return err
 	}
 	deleteInBackground(trash)
-	if deleteBranch && wt.Branch != "" {
-		if _, err := Git(r.Path, "branch", "-D", wt.Branch); err != nil {
-			return err
-		}
-	}
+
 	return nil
+}
+
+// deleteBranchIfExists deletes a local branch, and does nothing when there is
+// no such branch.
+func deleteBranchIfExists(r Repo, branch string) error {
+	if _, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+		return nil
+	}
+	_, err := Git(r.Path, "branch", "-D", branch)
+
+	return err
 }
 
 // worktreeLocked reports whether `git worktree list` marks the worktree at
