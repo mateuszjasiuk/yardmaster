@@ -796,7 +796,7 @@ func CreateWorktree(r Repo, relPath, branch, baseRef string) (Worktree, error) {
 			args = append(args, baseRef)
 		}
 	}
-	if _, err := Git(r.Path, args...); err != nil {
+	if _, err := gitWithLimit(r.Path, -1, worktreeAddTimeout, args...); err != nil {
 		return Worktree{}, err
 	}
 	return Worktree{
@@ -899,6 +899,12 @@ func deleteInBackground(dir string) {
 // mount — fails visibly instead of stranding its goroutine (and the deck
 // refresh it belongs to) forever.
 const gitTimeout = 30 * time.Second
+
+// worktreeAddTimeout bounds `git worktree add`, which checks out every file and
+// runs checkout filters such as Git LFS, so it gets far longer than gitTimeout.
+// `ym ctl` waits longer than this for a spawn's answer. A var so tests can
+// shorten it.
+var worktreeAddTimeout = 10 * time.Minute
 
 // gitWaitDelay is how long a killed git's children may keep its output pipes
 // open before Wait gives up on them.
