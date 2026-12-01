@@ -134,6 +134,10 @@ func activeBoxRows(title string, rows ...string) string {
 	return strings.Join(lines, "\n")
 }
 
+// joined is a box whose row after it holds the line to the next box of its
+// group.
+func joined(box string) string { return strings.TrimSuffix(box, "\n") + "\n │" }
+
 // panelLines joins rows of the panel, as plain text, into one string.
 func panelLines(parts ...string) string { return strings.Join(parts, "\n") }
 
@@ -178,7 +182,7 @@ func TestSidePanelFollowsTheStackToggle(t *testing.T) {
 	}
 
 	m = pressCtrl(t, m, 'y')
-	want = panelLines("", "  repo", " ⛁ #4", boxRows("claude", "a"), boxRows("claude", "b"), boxRows("claude", "c"), boxRows("claude", "d"))
+	want = panelLines("", "  repo", " ⛁ #4", joined(boxRows("claude", "a")), joined(boxRows("claude", "b")), joined(boxRows("claude", "c")), boxRows("claude", "d"))
 	got = firstPanelRows(m, want)
 	if got != want {
 		t.Fatalf("ctrl+y should show the stack in full:\n%s\nwant:\n%s", got, want)
@@ -405,8 +409,8 @@ func TestSidePanelGroupsAFeatureUnderItsName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := panelLines("", "  repo", " ⚑ sch-1", boxRows("★ claude", "lead"), activeBoxRows("claude", "m1"),
-		"", boxRows("claude", "a-other"))
+	want := panelLines("", "  repo", " ⚑ sch-1", joined(boxRows("★ claude", "lead")), activeBoxRows("claude", "m1"),
+		boxRows("claude", "a-other"))
 	if got := firstPanelRows(m, want); got != want {
 		t.Fatalf("panel rows:\n%s\nwant:\n%s", got, want)
 	}
@@ -557,8 +561,8 @@ func TestSidePanelNamesTheAccountInsteadOfABackground(t *testing.T) {
 		"private": {ConfigDir: t.TempDir(), Folders: []string{zedPath}},
 	}
 
-	want := panelLines("", "  repo", " ⛁ #4", boxRows("claude", "a"), boxRows("claude", "b"), activeBoxRows("claude", "c"), boxRows("claude", "d"),
-		"", boxRows("claude", "beta"), "  repo · private", boxRows("claude", "zed"))
+	want := panelLines("", "  repo", " ⛁ #4", joined(boxRows("claude", "a")), joined(boxRows("claude", "b")), joined(activeBoxRows("claude", "c")), boxRows("claude", "d"),
+		boxRows("claude", "beta"), "  repo · private", boxRows("claude", "zed"))
 	got := firstPanelRows(m, want)
 	if got != want {
 		t.Fatalf("panel rows:\n%s\nwant:\n%s", got, want)
