@@ -900,6 +900,13 @@ func deleteInBackground(dir string) {
 // refresh it belongs to) forever.
 const gitTimeout = 30 * time.Second
 
+// gitWaitDelay is how long a killed git's children may keep its output pipes
+// open before Wait gives up on them.
+const gitWaitDelay = 2 * time.Second
+
+// errTimedOut marks a git call that ran past its limit and was killed.
+var errTimedOut = errors.New("timed out")
+
 // Git runs a git command in dir and returns combined stdout, or an error that
 // includes stderr. It is exported so sibling packages (e.g. internal/stack)
 // reuse the same 30s-timeout, stderr-wrapping runner instead of shelling out
@@ -913,14 +920,25 @@ func Git(dir string, args ...string) (string, error) {
 // diff(1) and reports "the inputs differ" as exit 1, which for a viewer is the
 // ordinary case rather than a failure, and its output is on stdout as usual.
 func git(dir string, okExit int, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return gitWithLimit(dir, okExit, gitTimeout, args...)
+}
+
+// gitWithLimit is git with its own time limit. Past the limit it kills git and
+// every process git started, and returns an error wrapping errTimedOut.
+func gitWithLimit(dir string, okExit int, limit time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	startInOwnGroup(cmd)
+	cmd.WaitDelay = gitWaitDelay
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("git %s: %w after %s", strings.Join(args, " "), errTimedOut, formatLimit(limit))
+		}
 		// Only an ExitError carries a status worth forgiving; a timeout or a
 		// missing binary still fails. ExitCode is -1 when the process was
 		// signalled, which is why okExit uses -1 to mean "forgive nothing".
@@ -935,4 +953,13 @@ func git(dir string, okExit int, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
 	return stdout.String(), nil
+}
+
+// formatLimit prints a time limit the way people write it: "10m", not "10m0s".
+func formatLimit(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	return s
 }
