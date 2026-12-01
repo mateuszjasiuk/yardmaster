@@ -40,7 +40,7 @@ func stripModelKeys(t *testing.T, w int, keys ...string) Model {
 	t.Cleanup(mgr.CloseAll)
 
 	m := New(ctrl, mgr)
-	m.sidePanel, m.sideBySide = false, false // New reads the real state file
+	m.sidePanel, m.sideBySide, m.hideContextSize = false, false, false // New reads the real state file
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
 	m = mm.(Model)
 	for _, key := range keys {

@@ -32,6 +32,9 @@ type State struct {
 	SidePanel bool `json:"side_panel,omitempty"`
 	// SideBySide is true when nvim and the agent share the screen.
 	SideBySide bool `json:"side_by_side,omitempty"`
+	// HideContextSize is true when the session list leaves out the context
+	// size marks. `ym ctl list` still reports them.
+	HideContextSize bool `json:"hide_context_size,omitempty"`
 	// Features maps "repo/name" to a feature: its manager and the worktrees
 	// that build it.
 	Features map[string]*Feature `json:"features,omitempty"`

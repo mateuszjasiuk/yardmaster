@@ -30,6 +30,17 @@ func (m Model) contextHintsOn() bool {
 	return m.claudeEnabled() && m.ctrl.ContextHintTokens() > 0
 }
 
+// toggleContextSize shows or hides the context size marks on the session list
+// and remembers the choice. `ym ctl list` keeps reporting them either way.
+func (m Model) toggleContextSize() (tea.Model, tea.Cmd) {
+	m.hideContextSize = !m.hideContextSize
+	if m.state != nil {
+		m.state.HideContextSize = m.hideContextSize
+	}
+
+	return m, m.writeStateCmd()
+}
+
 // scheduleContextTick arms the next transcript check.
 func scheduleContextTick() tea.Cmd {
 	return tea.Tick(contextPollEvery, func(time.Time) tea.Msg { return contextTickMsg{} })

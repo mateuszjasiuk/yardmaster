@@ -103,7 +103,9 @@ program that exits before it draws anything leaves a red `claude exited before i
   Claude session whose context has grown past `usage.context_hint_tokens` (150k by default) shows
   `⌫ 210k` at the left of that border: a good moment for `/clear` or `/compact`, as every message
   sends the whole context again. It is yellow while the prompt cache is warm and bold red once the
-  cache has expired, when the next message re-sends everything at full price anyway. When the
+  cache has expired, when the next message re-sends everything at full price anyway. To leave the
+  marks out, pick `hide context size on the session list` in the command palette (`show …` brings
+  them back); ym remembers the choice, and `ym ctl list` still reports the context size. When the
   worktree's branch has a PR, its number sits at the end of the top border: `#142` in the accent
   colour when open, gray when a draft, and `m#142` in green when merged (only while the branch has
   nothing past the merged commit). A closed PR shows nothing. A long name keeps its room and the

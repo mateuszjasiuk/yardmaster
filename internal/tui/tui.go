@@ -348,6 +348,8 @@ type Model struct {
 	panelTopSession string
 	// sideBySide is true while nvim and the agent share the screen.
 	sideBySide bool
+	// hideContextSize leaves the context size marks out of the session list.
+	hideContextSize bool
 	// sideBySideDim is how the side without focus looks: config.DimFaint or
 	// config.DimGray.
 	sideBySideDim string
@@ -683,16 +685,17 @@ func New(ctrl *Controller, mgr *session.Manager) Model {
 	saved := state.Load()
 	return Model{
 		ctrl: ctrl, mgr: mgr, state: saved,
-		stacksExpanded: saved.StacksExpanded,
-		sidePanel:      saved.SidePanel,
-		sideBySide:     saved.SideBySide,
-		keys:           ctrl.Keys(),
-		iconMode:       ctrl.DisplayIcons(),
-		sideBySideDim:  ctrl.SideBySideDim(),
-		paneBoxes:      ctrl.PaneBoxes(),
-		agentStrip:     ctrl.AgentStrip(),
-		usageThreshold: ctrl.UsageThreshold(),
-		plasma:         plasmaField, plasmaWidthPct: pc.Width,
+		stacksExpanded:  saved.StacksExpanded,
+		sidePanel:       saved.SidePanel,
+		sideBySide:      saved.SideBySide,
+		hideContextSize: saved.HideContextSize,
+		keys:            ctrl.Keys(),
+		iconMode:        ctrl.DisplayIcons(),
+		sideBySideDim:   ctrl.SideBySideDim(),
+		paneBoxes:       ctrl.PaneBoxes(),
+		agentStrip:      ctrl.AgentStrip(),
+		usageThreshold:  ctrl.UsageThreshold(),
+		plasma:          plasmaField, plasmaWidthPct: pc.Width,
 		filter: filter, nameInput: name, rootInput: rootInput,
 		promptInput:    promptInput,
 		paletteInput:   paletteInput,
@@ -3161,6 +3164,13 @@ func (m Model) paletteCommands() []paletteCmd {
 	cmds = append(cmds, paletteCmd{title: "collapse or expand stacks in the bar", hint: m.keys.ToggleStacks, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleStacks() }})
 	cmds = append(cmds, paletteCmd{title: "open or close the session list", hint: m.keys.SidePanel, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSidePanel() }})
 	cmds = append(cmds, paletteCmd{title: "show nvim and the agent side by side, or one at a time", hint: m.keys.SideBySide, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSideBySide() }})
+	if m.contextHintsOn() {
+		title := "hide context size on the session list"
+		if m.hideContextSize {
+			title = "show context size on the session list"
+		}
+		cmds = append(cmds, paletteCmd{title: title, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleContextSize() }})
+	}
 	cmds = append(cmds, paletteCmd{title: "open home workspace", hint: m.keys.GlobalConfig, run: func(m Model) (tea.Model, tea.Cmd) { return m.activateGlobalConfig() }})
 
 	// 5. Terminal panes — each switches to the terminal screen first, so the

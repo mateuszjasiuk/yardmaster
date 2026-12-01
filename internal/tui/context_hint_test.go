@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
 )
 
 // contextModel is a strip model with the context mark on and alpha's session
@@ -85,6 +87,50 @@ func TestSidePanelNoMarkUnderTheThresholdOrWhenOff(t *testing.T) {
 	}
 }
 
+func TestContextSizeToggleHidesOnlyTheSessionListMark(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := contextModel(t, 210000, time.Now())
+	m.state = state.Load()
+
+	mm, cmd := m.toggleContextSize()
+	m = mm.(Model)
+	if got := panelRows(m)[4]; strings.Contains(got, contextGlyph) {
+		t.Fatalf("a hidden context size should leave the mark out: %q", got)
+	}
+	if _, agents := m.ctlAgents("repo/alpha"); agents[0].ContextHint != "warm" {
+		t.Fatalf("ym ctl list should keep the hint while the marks are hidden, got %+v", agents[0])
+	}
+	if cmd == nil {
+		t.Fatal("the choice should be saved")
+	}
+	cmd()
+	if !state.Load().HideContextSize {
+		t.Fatal("the saved state should remember the hidden context size")
+	}
+
+	mm, _ = m.toggleContextSize()
+	if got := panelRows(mm.(Model))[4]; !strings.Contains(got, contextGlyph) {
+		t.Fatalf("showing the context size again should bring the mark back: %q", got)
+	}
+}
+
+func TestPaletteContextSizeRowFollowsTheState(t *testing.T) {
+	m := contextModel(t, 210000, time.Now())
+	if !hasPaletteTitle(m, "hide context size on the session list") {
+		t.Fatal("with the marks shown the palette should offer to hide them")
+	}
+
+	m.hideContextSize = true
+	if !hasPaletteTitle(m, "show context size on the session list") {
+		t.Fatal("with the marks hidden the palette should offer to show them")
+	}
+
+	m.ctrl.cfg.Usage.ContextHintTokens = 0
+	if hasPaletteTitle(m, "show context size on the session list") || hasPaletteTitle(m, "hide context size on the session list") {
+		t.Fatal("with context_hint_tokens = 0 the palette should leave the row out")
+	}
+}
+
 func TestBottomBorderKeepsALongStageWhole(t *testing.T) {
 	const boxW = sidePanelWidth - 1
 	mark := contextMark{text: "⌫ 210k", st: dirtyStyle}
@@ -125,4 +171,9 @@ func TestPollContextReadsTheOpenSessionsTranscripts(t *testing.T) {
 	if got := msg.readings["s1"].Tokens; got != 200012 {
 		t.Fatalf("Tokens = %d, want 200012 (readings %v)", got, msg.readings)
 	}
+}
+
+// hasPaletteTitle reports whether the palette offers a row with this title.
+func hasPaletteTitle(m Model, title string) bool {
+	return slices.ContainsFunc(m.paletteCommands(), func(c paletteCmd) bool { return c.title == title })
 }
