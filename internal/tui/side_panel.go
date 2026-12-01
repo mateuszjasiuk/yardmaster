@@ -385,13 +385,16 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 		}
 		active := m.isActiveSession(*a)
 		sign, signSt := attnSign(a.attn, a.busy, a.starting, panelIdleStyle)
-		reading, hint := m.contextHint(a.provider, a.sessionID, a.busy || a.starting)
+		var context contextMark
+		if !m.hideContextSize {
+			context = newContextMark(m.contextHint(a.provider, a.sessionID, a.busy || a.starting))
+		}
 		blocks = append(blocks, sidePanelBlock{
 			look: sidePanelBoxLook{
 				heavy: active, sign: sign, mark: mark, seen: a.attn == attnSeen,
 				signSt: signSt, titleSt: identityStyle, bodySt: worktreeSt,
 			},
-			title: a.label, body: worktree, stage: a.stage, pr: pr, context: newContextMark(reading, hint),
+			title: a.label, body: worktree, stage: a.stage, pr: pr, context: context,
 			target: sidePanelRow{agent: a},
 			attn:   a.attn, active: active,
 		})

@@ -1003,29 +1003,42 @@ func (m Model) renderBoardForm(h, innerW int) string {
 
 // renderPalette draws the command-palette overlay: a titled box holding the
 // fuzzy query input and the filtered command rows, each with its live keybinding
-// right-aligned in a faint style. The row list is windowed to the available
-// height (as the deck lists are) with the selection drawn as a full-width bar.
+// right-aligned in a faint style. The row list keeps one height (paletteBodyRows)
+// and scrolls around the selection, drawn as a full-width bar.
 func (m Model) renderPalette(h int) string {
 	innerW := panelInnerWidth(m.width, 72)
-	cmds := m.filteredPaletteCommands()
+	all := m.paletteCommands()
+	cmds := m.filterPaletteCommands(all)
 
 	// header, blank, input, blank up top; blank + footer legend at the bottom.
-	lines := []string{header("commands", -1), "", "  " + m.paletteInput.View(), ""}
-	rowsAvail := max(1, h-8)
+	top := []string{header("commands", -1), "", "  " + m.paletteInput.View(), ""}
+	hints := []string{"", "  " + strings.Join([]string{
+		keyhint("↑↓", "move"), keyhint("enter", "run"), keyhint("esc", "close"),
+	}, helpStyle.Render("  ·  "))}
+
+	bodyRows := paletteBodyRows(len(all), h-2-len(top)-len(hints)) // 2 for the panel border
+	var body []string
 	if len(cmds) == 0 {
-		lines = append(lines, dimStyle.Render("  no matching commands"))
+		body = append(body, dimStyle.Render("  no matching commands"))
 	} else {
-		start, end := windowBounds(len(cmds), m.paletteCursor, rowsAvail)
+		start, end := windowBounds(len(cmds), m.paletteCursor, bodyRows)
 		for i := start; i < end; i++ {
-			lines = append(lines, m.paletteLine(cmds[i], i == m.paletteCursor, innerW))
+			body = append(body, m.paletteLine(cmds[i], i == m.paletteCursor, innerW))
 		}
 	}
-
-	lines = append(lines, "", "  "+strings.Join([]string{
-		keyhint("↑↓", "move"), keyhint("enter", "run"), keyhint("esc", "close"),
-	}, helpStyle.Render("  ·  ")))
+	for len(body) < bodyRows {
+		body = append(body, "")
+	}
+	lines := append(append(top, body...), hints...)
 
 	return renderPanel(lines, innerW, m.width, h)
+}
+
+// paletteBodyRows is the height of the palette's list, the same for every
+// query: all total rows, capped like the agent board (boardMaxRows, and
+// boardMargin rows kept free out of space).
+func paletteBodyRows(total, space int) int {
+	return max(1, min(total, boardMaxRows, space-2*boardMargin))
 }
 
 // paletteLine renders one command row: the verb-phrase title on the left and the

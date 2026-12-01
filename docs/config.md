@@ -84,6 +84,7 @@ width   = 40        # percent of the terminal width; 0 disables the panel
 # The plan usage gauge shows in the bar from this percent used (0 always).
 # An idle Claude session whose context has grown to context_hint_tokens gets a
 # ⌫ mark in the session list: a good moment for /clear or /compact. 0 is off.
+# The command palette can hide the marks without changing this setting.
 [usage]
 threshold           = 50
 context_hint_tokens = 150000

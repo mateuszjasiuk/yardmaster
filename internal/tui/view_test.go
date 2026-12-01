@@ -578,6 +578,25 @@ func TestMixedProviderBoardChips(t *testing.T) {
 	}
 }
 
+func TestPaletteKeepsHeightWhileTyping(t *testing.T) {
+	m := modelWithAgents(1)
+	m.width, m.height = 100, 60
+	mm, _ := m.openPalette()
+	m = mm.(Model)
+	h := m.height - m.barHeight()
+
+	want := boardBoxRows(m.renderPalette(h))
+	if limit := 4 + boardMaxRows + 2; want > limit { // title, blank, input, blank; the list; blank, keys
+		t.Fatalf("palette has %d rows, want at most %d (the list capped at boardMaxRows)", want, limit)
+	}
+	for _, q := range []string{"go to", "go to editor", "zzz"} {
+		m.paletteInput.SetValue(q)
+		if got := boardBoxRows(m.renderPalette(h)); got != want {
+			t.Errorf("query %q: palette has %d rows, want %d as with an empty query", q, got, want)
+		}
+	}
+}
+
 func TestRenderCommandPalette(t *testing.T) {
 	m := modelWithAgents(1) // an active workspace, so view-nav rows show
 	mm, _ := m.openPalette()

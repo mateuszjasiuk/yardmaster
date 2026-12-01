@@ -25,9 +25,21 @@ type (
 // contextTarget is one open Claude session whose transcript is read.
 type contextTarget struct{ sessionID, cwd string }
 
-// contextHintsOn reports whether the session list marks big sessions.
+// contextHintsOn reports whether ym tracks the context size of big sessions.
+// The session list may still hide the marks (hideContextSize).
 func (m Model) contextHintsOn() bool {
 	return m.claudeEnabled() && m.ctrl.ContextHintTokens() > 0
+}
+
+// toggleContextSize shows or hides the context size marks on the session list
+// and remembers the choice. `ym ctl list` keeps reporting them either way.
+func (m Model) toggleContextSize() (tea.Model, tea.Cmd) {
+	m.hideContextSize = !m.hideContextSize
+	if m.state != nil {
+		m.state.HideContextSize = m.hideContextSize
+	}
+
+	return m, m.writeStateCmd()
 }
 
 // scheduleContextTick arms the next transcript check.
