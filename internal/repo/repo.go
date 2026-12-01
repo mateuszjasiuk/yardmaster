@@ -28,6 +28,20 @@ type Worktree struct {
 	Path   string // absolute path
 	Branch string // checked-out branch (short name), or "" if detached
 	IsMain bool   // true for the repo's primary working tree
+	Locked bool   // git keeps this worktree locked (`git worktree lock`)
+	// LockReason is the reason git stores with the lock; "" when there is none.
+	LockReason string
+}
+
+// lockInitializing is the reason `git worktree add` puts on the lock it holds
+// while it checks the files out.
+const lockInitializing = "initializing"
+
+// LockedInitializing reports whether git still holds the lock that `git
+// worktree add` takes while it creates a worktree. A ym that is not creating
+// it any more means a create that was killed or crashed half way.
+func (w Worktree) LockedInitializing() bool {
+	return w.Locked && w.LockReason == lockInitializing
 }
 
 // Status is the coarse git state of a worktree.
@@ -183,7 +197,7 @@ func ListWorktrees(r Repo) ([]Worktree, error) {
 }
 
 // parseWorktreeList parses `git worktree list --porcelain` output. Records are
-// separated by blank lines; we only need the worktree path and branch.
+// separated by blank lines; we only need the worktree path, branch and lock.
 func parseWorktreeList(out string) []Worktree {
 	var (
 		wts []Worktree
@@ -206,6 +220,9 @@ func parseWorktreeList(out string) []Worktree {
 		case strings.HasPrefix(line, "branch "):
 			ref := strings.TrimPrefix(line, "branch ")
 			cur.Branch = strings.TrimPrefix(ref, "refs/heads/")
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			cur.Locked = true
+			cur.LockReason = strings.TrimPrefix(strings.TrimPrefix(line, "locked"), " ")
 		case line == "":
 			flush()
 		}
@@ -762,8 +779,7 @@ func ValidateWorktreeName(name string) error {
 // If the branch already exists locally, it is checked out as-is and baseRef is
 // ignored. Returns the created Worktree.
 func CreateWorktree(r Repo, relPath, branch, baseRef string) (Worktree, error) {
-	_, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	branchExists := err == nil
+	branchExists := localBranchExists(r, branch)
 
 	if baseRef == "" && !branchExists {
 		if _, err := Git(r.Path, "remote", "get-url", "origin"); err == nil {
@@ -796,7 +812,10 @@ func CreateWorktree(r Repo, relPath, branch, baseRef string) (Worktree, error) {
 			args = append(args, baseRef)
 		}
 	}
-	if _, err := Git(r.Path, args...); err != nil {
+	if _, err := gitWithLimit(r.Path, -1, worktreeAddTimeout, args...); err != nil {
+		if errors.Is(err, errTimedOut) {
+			return Worktree{}, removeUnfinishedWorktree(r, abs, branch, !branchExists)
+		}
 		return Worktree{}, err
 	}
 	return Worktree{
@@ -819,30 +838,25 @@ func RemoveWorktree(r Repo, wt Worktree, deleteBranch bool) error {
 	// now-missing worktree, and delete the folder in the background. Like
 	// remove --force, this discards uncommitted and untracked changes; the
 	// caller confirms this destructive action.
-	// prune skips locked worktrees, so refuse those before moving anything.
-	if locked, err := worktreeLocked(r, wt.Path); err != nil {
-		return err
-	} else if locked {
-		return fmt.Errorf("worktree %s is locked; run `git worktree unlock` first", wt.Path)
-	}
-	trash, err := os.MkdirTemp(filepath.Dir(wt.Path), "."+filepath.Base(wt.Path)+".removing-")
+	// prune skips locked worktrees, so a lock is dealt with before moving
+	// anything. The deck's copy of the lock may be old; read it again.
+	current, found, err := findWorktree(r, wt.Path)
 	if err != nil {
 		return err
 	}
-	moved := filepath.Join(trash, filepath.Base(wt.Path))
-	if err := os.Rename(wt.Path, moved); err != nil {
-		os.Remove(trash)
-		// A folder that is already gone only needs the prune below.
-		if !errors.Is(err, os.ErrNotExist) {
+	if found && current.Locked {
+		if !current.LockedInitializing() {
+			return fmt.Errorf("worktree %s is locked; run `git worktree unlock` first", wt.Path)
+		}
+		// The caller refuses a worktree this ym is still creating, so the lock
+		// is left from a create that was killed or crashed.
+		if _, err := Git(r.Path, "worktree", "unlock", wt.Path); err != nil {
 			return err
 		}
 	}
-	if _, err := Git(r.Path, "worktree", "prune"); err != nil {
-		os.Rename(moved, wt.Path)
-		os.Remove(trash)
+	if err := removeWorktreeFolder(r, wt.Path); err != nil {
 		return err
 	}
-	deleteInBackground(trash)
 	if deleteBranch && wt.Branch != "" {
 		if _, err := Git(r.Path, "branch", "-D", wt.Branch); err != nil {
 			return err
@@ -851,26 +865,88 @@ func RemoveWorktree(r Repo, wt Worktree, deleteBranch bool) error {
 	return nil
 }
 
-// worktreeLocked reports whether `git worktree list` marks the worktree at
-// path as locked. Paths are compared with symlinks resolved, because git
-// prints them resolved (e.g. /private/var rather than /var on macOS).
-func worktreeLocked(r Repo, path string) (bool, error) {
-	out, err := Git(r.Path, "worktree", "list", "--porcelain")
-	if err != nil {
-		return false, err
+// removeUnfinishedWorktree undoes a `git worktree add` that ran past its limit
+// and was killed: it drops git's "initializing" lock, the folder and git's
+// record of it, and the branch when this create made it (createdBranch). A
+// half checkout looks like a normal worktree with a big diff, so it is not kept.
+// The returned error always reports the timeout.
+func removeUnfinishedWorktree(r Repo, path, branch string, createdBranch bool) error {
+	timedOut := fmt.Sprintf("creating %s timed out after %s", filepath.Base(path), formatLimit(worktreeAddTimeout))
+
+	// git may have been killed before it wrote the lock, so unlock can fail.
+	_, _ = Git(r.Path, "worktree", "unlock", path)
+	err := removeWorktreeFolder(r, path)
+	if err == nil && createdBranch {
+		err = deleteBranchIfExists(r, branch)
 	}
-	want := resolvePath(path)
-	inTarget := false
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		switch {
-		case strings.HasPrefix(line, "worktree "):
-			inTarget = resolvePath(strings.TrimPrefix(line, "worktree ")) == want
-		case inTarget && (line == "locked" || strings.HasPrefix(line, "locked ")):
-			return true, nil
+	if err != nil {
+		return fmt.Errorf("%s, and removing the unfinished worktree failed: %w", timedOut, err)
+	}
+
+	return fmt.Errorf("%s; ym removed the unfinished worktree", timedOut)
+}
+
+// removeWorktreeFolder moves the worktree folder at path aside, lets `git
+// worktree prune` forget it, and deletes the folder in the background. The
+// worktree must not be locked: prune skips locked worktrees.
+func removeWorktreeFolder(r Repo, path string) error {
+	trash, err := os.MkdirTemp(filepath.Dir(path), "."+filepath.Base(path)+".removing-")
+	if err != nil {
+		return err
+	}
+	moved := filepath.Join(trash, filepath.Base(path))
+	if err := os.Rename(path, moved); err != nil {
+		os.Remove(trash)
+		// A folder that is already gone only needs the prune below.
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
-	return false, nil
+	if _, err := Git(r.Path, "worktree", "prune"); err != nil {
+		os.Rename(moved, path)
+		os.Remove(trash)
+		return err
+	}
+	deleteInBackground(trash)
+
+	return nil
+}
+
+// deleteBranchIfExists deletes a local branch, and does nothing when there is
+// no such branch.
+func deleteBranchIfExists(r Repo, branch string) error {
+	exists := localBranchExists(r, branch)
+	if !exists {
+		return nil
+	}
+	_, err := Git(r.Path, "branch", "-D", branch)
+
+	return err
+}
+
+// localBranchExists reports whether r has a local branch with this name.
+func localBranchExists(r Repo, branch string) bool {
+	_, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+
+	return err == nil
+}
+
+// findWorktree returns git's current record of the worktree at path. Paths
+// are compared with symlinks resolved, because git prints them resolved (e.g.
+// /private/var rather than /var on macOS).
+func findWorktree(r Repo, path string) (Worktree, bool, error) {
+	wts, err := ListWorktrees(r)
+	if err != nil {
+		return Worktree{}, false, err
+	}
+	want := resolvePath(path)
+	for _, wt := range wts {
+		if resolvePath(wt.Path) == want {
+			return wt, true, nil
+		}
+	}
+
+	return Worktree{}, false, nil
 }
 
 // resolvePath returns path with symlinks resolved, or path unchanged when it
@@ -900,6 +976,19 @@ func deleteInBackground(dir string) {
 // refresh it belongs to) forever.
 const gitTimeout = 30 * time.Second
 
+// worktreeAddTimeout bounds `git worktree add`, which checks out every file and
+// runs checkout filters such as Git LFS, so it gets far longer than gitTimeout.
+// `ym ctl` waits longer than this for a spawn's answer. A var so tests can
+// shorten it.
+var worktreeAddTimeout = 10 * time.Minute
+
+// gitWaitDelay is how long a killed git's children may keep its output pipes
+// open before Wait gives up on them.
+const gitWaitDelay = 2 * time.Second
+
+// errTimedOut marks a git call that ran past its limit and was killed.
+var errTimedOut = errors.New("timed out")
+
 // Git runs a git command in dir and returns combined stdout, or an error that
 // includes stderr. It is exported so sibling packages (e.g. internal/stack)
 // reuse the same 30s-timeout, stderr-wrapping runner instead of shelling out
@@ -913,14 +1002,30 @@ func Git(dir string, args ...string) (string, error) {
 // diff(1) and reports "the inputs differ" as exit 1, which for a viewer is the
 // ordinary case rather than a failure, and its output is on stdout as usual.
 func git(dir string, okExit int, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return gitWithLimit(dir, okExit, gitTimeout, args...)
+}
+
+// gitWithLimit is git with its own time limit. Past the limit it kills git and
+// every process git started, and returns an error wrapping errTimedOut.
+func gitWithLimit(dir string, okExit int, limit time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	startInOwnGroup(cmd)
+	cmd.WaitDelay = gitWaitDelay
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("git %s: %w after %s", strings.Join(args, " "), errTimedOut, formatLimit(limit))
+		}
+		// git finished, but a child it left running (an ssh ControlPersist
+		// master) kept the pipes open past WaitDelay. git's own result stands.
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+			return stdout.String(), nil
+		}
 		// Only an ExitError carries a status worth forgiving; a timeout or a
 		// missing binary still fails. ExitCode is -1 when the process was
 		// signalled, which is why okExit uses -1 to mean "forgive nothing".
@@ -935,4 +1040,13 @@ func git(dir string, okExit int, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
 	return stdout.String(), nil
+}
+
+// formatLimit prints a time limit the way people write it: "10m", not "10m0s".
+func formatLimit(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	return s
 }

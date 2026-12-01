@@ -2771,6 +2771,48 @@ func confirmHasContext(c confirmState, sub string) bool {
 	return false
 }
 
+// TestRemovePromptLockedInitializing checks that a worktree git left locked as
+// "initializing" gets the unlock line, and that one this ym is still creating
+// is refused before the panel opens.
+func TestRemovePromptLockedInitializing(t *testing.T) {
+	m := removePromptModel()
+	m.active[1].view.WT.Locked = true
+	m.active[1].view.WT.LockReason = "initializing"
+	m.activeCursor = 1
+	mm, _ := m.handleActiveKey(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = mm.(Model)
+	if m.mode != modeConfirmRemove {
+		t.Fatalf("'x' should enter modeConfirmRemove, got %v", m.mode)
+	}
+	if !confirmHasContext(m.confirm, "removing also unlocks it") {
+		t.Fatalf("panel should say remove also unlocks, got %q", m.confirm.context)
+	}
+
+	m = removePromptModel()
+	m.active[1].view.WT.Locked = true
+	m.active[1].view.WT.LockReason = "on a USB disk"
+	m.activeCursor = 1
+	mm, _ = m.handleActiveKey(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = mm.(Model)
+	if confirmHasContext(m.confirm, "unlocks") {
+		t.Fatalf("a lock with another reason must not promise an unlock, got %q", m.confirm.context)
+	}
+
+	m = removePromptModel()
+	m.active[1].view.WT.Locked = true
+	m.active[1].view.WT.LockReason = "initializing"
+	m.beginCreating("r", "cleanwt", "cleanwt")
+	m.activeCursor = 1
+	mm, _ = m.handleActiveKey(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = mm.(Model)
+	if m.mode == modeConfirmRemove {
+		t.Fatal("a worktree still being created must not open the remove panel")
+	}
+	if m.status != "cleanwt is still being created" || m.statusLevel != statusError {
+		t.Fatalf("status = %q (level %v), want the still-being-created error", m.status, m.statusLevel)
+	}
+}
+
 func TestRemovePromptDirtyAware(t *testing.T) {
 	// Dirty worktree: the panel must warn that uncommitted work is lost.
 	m := removePromptModel()
@@ -2935,6 +2977,21 @@ func TestRemoveConfirmYDeletesBranch(t *testing.T) {
 	}
 	if branchExists(t, repoDir, branch) {
 		t.Fatalf("'y' should delete branch %q", branch)
+	}
+}
+
+func TestArchiveRefusesWhileCreating(t *testing.T) {
+	m := removePromptModel()
+	it := m.active[1]
+	m.beginCreating("r", "cleanwt", "cleanwt")
+
+	m = m.beginArchive(archivePreflightMsg{it: it})
+
+	if m.mode == modeConfirmArchive {
+		t.Fatal("a worktree still being created must not open the archive panel")
+	}
+	if m.status != "cleanwt is still being created" || m.statusLevel != statusError {
+		t.Fatalf("status = %q (level %v), want the still-being-created error", m.status, m.statusLevel)
 	}
 }
 
@@ -3848,7 +3905,7 @@ func TestCreatingWorktreeShowsInDeck(t *testing.T) {
 		t.Fatalf("expected the empty state before any creation:\n%s", body)
 	}
 
-	m.beginCreating("repo", "feature-x")
+	m.beginCreating("repo", "feature-x", "feature-x")
 	body = strings.Join(m.renderActive(60, 12), "\n")
 	for _, want := range []string{"repo", "feature-x", "setting up worktree"} {
 		if !strings.Contains(body, want) {
@@ -3872,7 +3929,7 @@ func TestCreatingWorktreeShowsInDeck(t *testing.T) {
 	// header and leaves the existing rows navigable.
 	grouped := sampleModel()
 	grouped.groupsLoaded = true
-	grouped.beginCreating("yardmaster", "feature-y")
+	grouped.beginCreating("yardmaster", "feature-y", "feature-y")
 	gBody := strings.Join(grouped.renderActive(60, 20), "\n")
 	if !strings.Contains(gBody, "feature-y") || !strings.Contains(gBody, "bugfix") {
 		t.Errorf("pending and real rows should coexist:\n%s", gBody)
@@ -3903,7 +3960,7 @@ func TestCreatingWorktreeShowsInDeck(t *testing.T) {
 // concurrent creations do not animate at double speed.
 func TestCreatingSpinnerTimerSelfDisarms(t *testing.T) {
 	m := sampleModel()
-	m.beginCreating("repo", "a")
+	m.beginCreating("repo", "a", "a")
 
 	// Update arms exactly one tick, and will not arm a second while it is pending.
 	mm, cmd := m.Update(dirtyMsg{})
@@ -3911,7 +3968,7 @@ func TestCreatingSpinnerTimerSelfDisarms(t *testing.T) {
 	if !m.loadingTicking || cmd == nil {
 		t.Fatal("a pending creation should arm the spinner tick")
 	}
-	m.beginCreating("repo", "b")
+	m.beginCreating("repo", "b", "b")
 	mm, _ = m.Update(dirtyMsg{})
 	m = mm.(Model)
 	if !m.loadingTicking {
@@ -4009,7 +4066,7 @@ func TestCreatedWithFileWarningStillOpens(t *testing.T) {
 	m := New(ctrl, mgr)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = mm.(Model)
-	m.beginCreating("repo", "wt")
+	m.beginCreating("repo", "wt", "wt")
 
 	wt := repo.Worktree{Repo: "repo", Name: "wt", Path: t.TempDir()}
 	mm, _ = m.Update(createdMsg{repo: "repo", name: "wt", wt: wt, warn: ".env: permission denied"})

@@ -601,11 +601,13 @@ type Model struct {
 
 // creatingItem is one worktree being set up: enough to draw a row under the right
 // repo header, and the start time so the row can show how long it has been going
-// — which is the difference between "working" and "stuck".
+// — which is the difference between "working" and "stuck". branch finds the
+// worktree in the deck once git lists it, before the create has finished.
 type creatingItem struct {
-	repo  string
-	name  string
-	since time.Time
+	repo   string
+	name   string
+	branch string
+	since  time.Time
 }
 
 // statusLevel classifies the footer status so styling and expiry don't rely
@@ -905,8 +907,8 @@ func schedulePlasmaTick() tea.Cmd {
 
 // beginCreating records a worktree as being set up, so the deck shows it
 // immediately rather than only once git has finished.
-func (m *Model) beginCreating(repoName, name string) {
-	m.creating = append(m.creating, creatingItem{repo: repoName, name: name, since: time.Now()})
+func (m *Model) beginCreating(repoName, name, branch string) {
+	m.creating = append(m.creating, creatingItem{repo: repoName, name: name, branch: branch, since: time.Now()})
 }
 
 // endCreating drops a finished (or failed) creation.
@@ -919,6 +921,19 @@ func (m *Model) endCreating(repoName, name string) {
 		out = append(out, c)
 	}
 	m.creating = out
+}
+
+// isCreating reports whether this ym is still creating the worktree on branch
+// in repoName. git lists a worktree as soon as the add starts, so the deck can
+// show one that is not finished.
+func (m Model) isCreating(repoName, branch string) bool {
+	for _, c := range m.creating {
+		if c.repo == repoName && c.branch == branch {
+			return true
+		}
+	}
+
+	return false
 }
 
 // creatingIn returns the pending creations for one repo, so the deck can group
@@ -5132,8 +5147,15 @@ func (m Model) handleActiveKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // and its cursor starts on the safe "keep branch" row so the reflexive enter
 // keeps the branch. Both the deck's `x` key and the diff viewer's `x` (the
 // review loop) route through here so the two prompts can never drift. The
-// caller guards against the main worktree, which can't be removed.
+// caller guards against the main worktree, which can't be removed. A worktree
+// this ym is still creating is refused: removing it would pull the files out
+// from under the running `git worktree add`.
 func (m Model) beginRemove(it activeItem) Model {
+	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
+	if stillCreating {
+		m.setError(it.view.WT.Name + " is still being created")
+		return m
+	}
 	m.mode = modeConfirmRemove
 	m.status = ""
 	m.confirm = confirmState{
@@ -5149,8 +5171,16 @@ func (m Model) beginRemove(it activeItem) Model {
 	return m
 }
 
+// beginArchive enters the archive confirm panel. Like beginRemove, it refuses
+// a worktree this ym is still creating.
 func (m Model) beginArchive(msg archivePreflightMsg) Model {
 	it := msg.it
+	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
+	if stillCreating {
+		m.stackView.working = false
+		m.setError(it.view.WT.Name + " is still being created")
+		return m
+	}
 	it.view.Dirty = msg.dirty
 	context := removeConfirmContext(it)
 	context = append([]string{
@@ -5472,7 +5502,7 @@ func (m Model) handleCreateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Register the pending worktree before the command runs: the fetch and
 		// checkout can take minutes on a large repository, and the flash expires
 		// long before they finish, so the deck row is what keeps the work visible.
-		m.beginCreating(r.Name, name)
+		m.beginCreating(r.Name, name, m.ctrl.BranchFor(name))
 		return m, tea.Batch(focusCmd, flashTick, func() tea.Msg {
 			wt, warn, err := m.ctrl.Create(r, name, "")
 			return createdMsg{repo: r.Name, name: name, wt: wt, warn: warn, err: err}

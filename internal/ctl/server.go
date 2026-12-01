@@ -14,8 +14,9 @@ import (
 )
 
 // replyTimeout bounds how long a connection waits for the TUI to answer. Every
-// op replies quickly except spawn, which waits for `git worktree add`.
-const replyTimeout = 5 * time.Minute
+// op replies quickly except spawn, which waits for `git worktree add`; this must
+// stay above that call's 10-minute limit, or spawn gives up while ym still creates.
+const replyTimeout = 15 * time.Minute
 
 // Pending is one request waiting for the TUI. The TUI answers it with Reply,
 // from any goroutine, exactly once; later calls are ignored.

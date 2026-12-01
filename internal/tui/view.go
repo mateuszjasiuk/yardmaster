@@ -2035,6 +2035,9 @@ func removeConfirmContext(it activeItem) []string {
 	if v.Dirty {
 		lines = append(lines, errStyle.Render("✷ uncommitted changes will be lost"))
 	}
+	if v.WT.LockedInitializing() {
+		lines = append(lines, dimStyle.Render("git left it locked while creating it; removing also unlocks it"))
+	}
 	return lines
 }
 

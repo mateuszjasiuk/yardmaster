@@ -215,8 +215,7 @@ func (c *Controller) Load() ([]Group, error) {
 // itself is usable.
 func (c *Controller) Create(r repo.Repo, name, baseRef string) (wt repo.Worktree, warn string, err error) {
 	relPath := strings.ReplaceAll(c.cfg.WorktreePath, "{name}", strings.ReplaceAll(name, "/", "-"))
-	branch := strings.ReplaceAll(c.cfg.BranchName, "{name}", name)
-	wt, err = repo.CreateWorktree(r, relPath, branch, baseRef)
+	wt, err = repo.CreateWorktree(r, relPath, c.BranchFor(name), baseRef)
 	if err != nil {
 		return wt, "", err
 	}
@@ -226,6 +225,11 @@ func (c *Controller) Create(r repo.Repo, name, baseRef string) (wt repo.Worktree
 		warn = strings.ReplaceAll(warn, "\n", "; ")
 	}
 	return wt, warn, nil
+}
+
+// BranchFor returns the branch a new worktree called name gets.
+func (c *Controller) BranchFor(name string) string {
+	return strings.ReplaceAll(c.cfg.BranchName, "{name}", name)
 }
 
 // Remove deletes a worktree, and its branch when deleteBranch is set.
