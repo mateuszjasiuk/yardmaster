@@ -56,13 +56,6 @@ func shortenWorktreeAddLimit(t *testing.T, limit time.Duration) {
 	t.Cleanup(func() { worktreeAddTimeout = old })
 }
 
-func branchExists(t *testing.T, r Repo, branch string) bool {
-	t.Helper()
-	_, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-
-	return err == nil
-}
-
 // TestCreateWorktreeTimeoutRemovesUnfinished checks that a create killed at its
 // limit returns soon after the limit and leaves no lock, no folder and no
 // branch it made. A branch that existed before the create is kept.
@@ -103,7 +96,7 @@ func TestCreateWorktreeTimeoutRemovesUnfinished(t *testing.T) {
 			if wts, _ := ListWorktrees(r); len(wts) != 1 {
 				t.Errorf("only the main worktree should be listed, got %+v", wts)
 			}
-			if got := branchExists(t, r, "feat"); got != tc.branchExisted {
+			if got := localBranchExists(r, "feat"); got != tc.branchExisted {
 				t.Errorf("branch feat exists = %v, want %v", got, tc.branchExisted)
 			}
 		})
@@ -140,7 +133,7 @@ func TestRemoveWorktreeLeftInitializing(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("worktree folder should be gone, stat err = %v", err)
 	}
-	if branchExists(t, r, "feat") {
+	if localBranchExists(r, "feat") {
 		t.Error("branch feat should be deleted")
 	}
 }
@@ -177,7 +170,7 @@ func TestRemoveWorktreeRefusesOtherLocks(t *testing.T) {
 			if _, err := os.Stat(wt.Path); err != nil {
 				t.Errorf("locked worktree folder should stay: %v", err)
 			}
-			if !branchExists(t, r, "feat") {
+			if !localBranchExists(r, "feat") {
 				t.Error("branch feat should stay")
 			}
 		})

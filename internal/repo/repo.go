@@ -779,8 +779,7 @@ func ValidateWorktreeName(name string) error {
 // If the branch already exists locally, it is checked out as-is and baseRef is
 // ignored. Returns the created Worktree.
 func CreateWorktree(r Repo, relPath, branch, baseRef string) (Worktree, error) {
-	_, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	branchExists := err == nil
+	branchExists := localBranchExists(r, branch)
 
 	if baseRef == "" && !branchExists {
 		if _, err := Git(r.Path, "remote", "get-url", "origin"); err == nil {
@@ -916,12 +915,19 @@ func removeWorktreeFolder(r Repo, path string) error {
 // deleteBranchIfExists deletes a local branch, and does nothing when there is
 // no such branch.
 func deleteBranchIfExists(r Repo, branch string) error {
-	if _, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+	if !localBranchExists(r, branch) {
 		return nil
 	}
 	_, err := Git(r.Path, "branch", "-D", branch)
 
 	return err
+}
+
+// localBranchExists reports whether r has a local branch with this name.
+func localBranchExists(r Repo, branch string) bool {
+	_, err := Git(r.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+
+	return err == nil
 }
 
 // findWorktree returns git's current record of the worktree at path. Paths
