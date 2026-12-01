@@ -181,7 +181,7 @@ func TestNewProviderAgentSpecWithModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "--base", "--model", "haiku", "--session-id", claude.SessionID, "--teammate-mode", "in-process", "go"}
+	want := []string{"claude", "--base", "--model", "haiku", "--session-id", claude.SessionID, "--teammate-mode", "in-process", "--settings", clearHookSettings(t), "go"}
 	if !equalStrings(claude.Argv, want) {
 		t.Errorf("claude argv = %v, want %v", claude.Argv, want)
 	}
