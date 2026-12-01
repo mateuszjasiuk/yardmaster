@@ -58,6 +58,17 @@ and `cancel`. Arrow keys (or `j`/`k`) move and `enter` fires the option; the mne
 directly (`x` `b` keeps the branch, `x` `y` deletes it). The quit and stop guards use the same
 panel, starting on `cancel`.
 
+**Locked worktrees.** git locks a new worktree while `git worktree add` checks its files out. A
+worktree this ym is still creating can't be removed yet: `x` says it is still being created. If
+the lock was left by a create that never finished (an older ym's timeout, or git killed or the
+machine shut down mid-create), the remove panel adds a line that removing also unlocks it. A worktree locked for any other reason
+(`git worktree lock`) is refused; run `git worktree unlock` first.
+
+**Slow creates.** Creating a worktree can take minutes on a big repo or one with Git LFS; the deck
+shows a `setting up worktree… Ns` row meanwhile. ym gives `git worktree add` 10 minutes. Past that
+it stops git and removes the unfinished worktree, and its branch when the create made it, so you
+can try again.
+
 **Diff.** `v` opens a read-only diff of everything the branch carries beyond main (committed and
 uncommitted; `u` narrows it to the uncommitted changes). It is also offered from the remove panel,
 and `x` from the diff goes back to the panel. See `[diff]` in [config.md](config.md) for git flags,

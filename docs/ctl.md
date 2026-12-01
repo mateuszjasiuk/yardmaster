@@ -42,7 +42,10 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
 - `spawn` creates the worktree and starts an agent on the prompt without switching your view.
   The reply says the agent's name (`… started a claude agent named Squirtle`), picked from
   `agent_names` (see [config.md](config.md)). It always starts a new conversation, also when a
-  removed worktree had the same name.
+  removed worktree had the same name. It waits until the worktree is ready, which can take
+  minutes on a big repo. If `git worktree add` takes over 10 minutes, ym stops it, removes the
+  unfinished worktree and `spawn` fails with `create worktree: creating <name> timed out after
+  10m; ym removed the unfinished worktree`. `ym ctl` waits up to 15 minutes for an answer.
 - `spawn --model <name>` starts the agent on that model: the name goes to the CLI as `--model`
   (for Claude an alias such as `opus`, `sonnet` or `haiku`, or a full model id). ym does not check
   that the model exists. With a wrong name Claude still starts, `spawn` reports success, and the
@@ -51,7 +54,7 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   ym has to start a new conversation because the old transcript is gone, it uses the default
   model. With Codex the flag is untested.
 - `remove` never deletes on its own: it raises ym's usual remove panel the next time you are on
-  the deck.
+  the deck. It is refused while ym is still creating that worktree.
 - `ym ctl` cannot answer an agent's permission prompt or question. The `!` badge and the attention
   key show which worktree is waiting; you answer there.
 - A repo's main checkout is `<repo>/main` (`ym ctl open <repo>/main`). `ym ctl` refuses to spawn
