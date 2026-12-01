@@ -2,6 +2,7 @@ package repo
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"runtime"
 	"testing"
@@ -28,6 +29,51 @@ func TestGitTimeoutKillsChildren(t *testing.T) {
 	}
 	if elapsed > time.Second {
 		t.Fatalf("returned after %s; the sleeping child was not killed", elapsed)
+	}
+}
+
+// TestGitHasNoTerminal checks that git and its children can't open the
+// terminal, so a prompt fails at once instead of stopping git until its limit.
+func TestGitHasNoTerminal(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/tty on Windows")
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		t.Skip("the test itself has no terminal, so it can't show git losing one")
+	}
+	tty.Close()
+
+	_, err = gitWithLimit(t.TempDir(), -1, 5*time.Second, "-c", "alias.tty=!: </dev/tty", "tty")
+	if err == nil {
+		t.Fatal("git's child opened /dev/tty; git should run without a terminal")
+	}
+	if errors.Is(err, errTimedOut) {
+		t.Fatalf("err = %v, want a quick failure", err)
+	}
+}
+
+// TestGitSucceedsWhenAChildKeepsThePipes runs a git alias that exits 0 while a
+// background child still holds its output. WaitDelay then cuts the pipes, and
+// the call must still count as a success.
+func TestGitSucceedsWhenAChildKeepsThePipes(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+
+	out, err := gitWithLimit(t.TempDir(), -1, 30*time.Second, "-c", "alias.linger=!echo done; sleep 5 &", "linger")
+
+	if err != nil {
+		t.Fatalf("err = %v, want success", err)
+	}
+	if out != "done\n" {
+		t.Errorf("out = %q, want %q", out, "done\n")
 	}
 }
 

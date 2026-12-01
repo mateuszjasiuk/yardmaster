@@ -1020,6 +1020,11 @@ func gitWithLimit(dir string, okExit int, limit time.Duration, args ...string) (
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("git %s: %w after %s", strings.Join(args, " "), errTimedOut, formatLimit(limit))
 		}
+		// git finished, but a child it left running (an ssh ControlPersist
+		// master) kept the pipes open past WaitDelay. git's own result stands.
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+			return stdout.String(), nil
+		}
 		// Only an ExitError carries a status worth forgiving; a timeout or a
 		// missing binary still fails. ExitCode is -1 when the process was
 		// signalled, which is why okExit uses -1 to mean "forgive nothing".
