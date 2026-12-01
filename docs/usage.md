@@ -61,8 +61,9 @@ panel, starting on `cancel`.
 **Locked worktrees.** git locks a new worktree while `git worktree add` checks its files out. A
 worktree this ym is still creating can't be removed yet: `x` says it is still being created. If
 the lock was left by a create that never finished (an older ym's timeout, or git killed or the
-machine shut down mid-create), the remove panel adds a line that removing also unlocks it. A worktree locked for any other reason
-(`git worktree lock`) is refused; run `git worktree unlock` first.
+machine shut down mid-create), the remove panel adds a line that removing also unlocks it. A
+worktree locked for any other reason (`git worktree lock`) is refused; run `git worktree unlock`
+first.
 
 **Slow creates.** Creating a worktree can take minutes on a big repo or one with Git LFS; the deck
 shows a `setting up worktree… Ns` row meanwhile. ym gives `git worktree add` 10 minutes. Past that
