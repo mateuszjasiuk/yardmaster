@@ -915,7 +915,8 @@ func removeWorktreeFolder(r Repo, path string) error {
 // deleteBranchIfExists deletes a local branch, and does nothing when there is
 // no such branch.
 func deleteBranchIfExists(r Repo, branch string) error {
-	if !localBranchExists(r, branch) {
+	exists := localBranchExists(r, branch)
+	if !exists {
 		return nil
 	}
 	_, err := Git(r.Path, "branch", "-D", branch)

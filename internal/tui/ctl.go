@@ -862,7 +862,8 @@ func (m Model) ctlRemove(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(fmt.Errorf("%s is the repo's main checkout and can't be removed", p.Req.Worktree))
 		return m, nil
 	}
-	if m.isCreating(it.repo.Name, it.view.WT.Branch) {
+	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
+	if stillCreating {
 		p.Fail(fmt.Errorf("%s is still being created", p.Req.Worktree))
 		return m, nil
 	}
