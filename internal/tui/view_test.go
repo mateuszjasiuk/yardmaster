@@ -586,7 +586,7 @@ func TestPaletteKeepsHeightWhileTyping(t *testing.T) {
 	h := m.height - m.barHeight()
 
 	want := boardBoxRows(m.renderPalette(h))
-	if limit := 4 + boardMaxRows + 2; want > limit {
+	if limit := 4 + boardMaxRows + 2; want > limit { // title, blank, input, blank; the list; blank, keys
 		t.Fatalf("palette has %d rows, want at most %d (the list capped at boardMaxRows)", want, limit)
 	}
 	for _, q := range []string{"go to", "go to editor", "zzz"} {

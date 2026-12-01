@@ -108,25 +108,31 @@ func TestContextSizeToggleHidesOnlyTheSessionListMark(t *testing.T) {
 		t.Fatal("the saved state should remember the hidden context size")
 	}
 
-	mm, _ = m.toggleContextSize()
+	mm, cmd = m.toggleContextSize()
 	if got := panelRows(mm.(Model))[4]; !strings.Contains(got, contextGlyph) {
 		t.Fatalf("showing the context size again should bring the mark back: %q", got)
+	}
+	cmd()
+	if state.Load().HideContextSize {
+		t.Fatal("the saved state should remember the shown context size")
 	}
 }
 
 func TestPaletteContextSizeRowFollowsTheState(t *testing.T) {
+	const hideTitle, showTitle = "hide context size on the session list", "show context size on the session list"
 	m := contextModel(t, 210000, time.Now())
-	if !hasPaletteTitle(m, "hide context size on the session list") {
+	if !hasPaletteTitle(m, hideTitle) {
 		t.Fatal("with the marks shown the palette should offer to hide them")
 	}
 
 	m.hideContextSize = true
-	if !hasPaletteTitle(m, "show context size on the session list") {
+	if !hasPaletteTitle(m, showTitle) {
 		t.Fatal("with the marks hidden the palette should offer to show them")
 	}
 
 	m.ctrl.cfg.Usage.ContextHintTokens = 0
-	if hasPaletteTitle(m, "show context size on the session list") || hasPaletteTitle(m, "hide context size on the session list") {
+	offered := hasPaletteTitle(m, showTitle) || hasPaletteTitle(m, hideTitle)
+	if offered {
 		t.Fatal("with context_hint_tokens = 0 the palette should leave the row out")
 	}
 }

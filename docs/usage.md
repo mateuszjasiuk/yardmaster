@@ -179,7 +179,7 @@ Every new agent gets a name no other session uses, by default a first-generation
 
 - `alt+p` (anywhere) opens the **command palette**: a fuzzy-searchable list of every ym action
   with its current key, so you can run any action and learn its key. `enter` runs, `esc` closes.
-  Like the agent board, it keeps one height while you type: up to 20 rows, and more scroll.
+  Like the agent board, it keeps one height while you type: up to 20 rows; a longer list scrolls.
 - `f1` (anywhere) or `?` (in the deck) shows the key and legend overlay; any key closes it.
 - `alt+u` shows plan usage for every enabled provider. The gauge in the bar follows the focused
   agent, so a Claude session never shows Codex usage and the other way round.

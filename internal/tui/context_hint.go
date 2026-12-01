@@ -25,7 +25,8 @@ type (
 // contextTarget is one open Claude session whose transcript is read.
 type contextTarget struct{ sessionID, cwd string }
 
-// contextHintsOn reports whether the session list marks big sessions.
+// contextHintsOn reports whether ym tracks the context size of big sessions.
+// The session list may still hide the marks (hideContextSize).
 func (m Model) contextHintsOn() bool {
 	return m.claudeEnabled() && m.ctrl.ContextHintTokens() > 0
 }

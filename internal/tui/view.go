@@ -1034,11 +1034,9 @@ func (m Model) renderPalette(h int) string {
 	return renderPanel(lines, innerW, m.width, h)
 }
 
-// paletteBodyRows is the height of the palette's list, the same whatever the
-// query, so the panel doesn't shrink while the user types. It follows the
-// agent board's rule (boardBodyRows): as tall as the full list of total rows,
-// capped at boardMaxRows and at the space left after boardMargin empty rows
-// above and below the panel. space is the room for the list with no margin.
+// paletteBodyRows is the height of the palette's list, the same for every
+// query: all total rows, capped like the agent board (boardMaxRows, and
+// boardMargin rows kept free out of space).
 func paletteBodyRows(total, space int) int {
 	return max(1, min(total, boardMaxRows, space-2*boardMargin))
 }
