@@ -3309,7 +3309,12 @@ func (m Model) paletteCommands() []paletteCmd {
 // the full list in natural order when the query is empty, otherwise the fuzzy
 // matches in score order (best first), mirroring the deck's repo filter.
 func (m Model) filteredPaletteCommands() []paletteCmd {
-	all := m.paletteCommands()
+	return m.filterPaletteCommands(m.paletteCommands())
+}
+
+// filterPaletteCommands is filteredPaletteCommands for a row list the caller
+// already built.
+func (m Model) filterPaletteCommands(all []paletteCmd) []paletteCmd {
 	q := strings.TrimSpace(m.paletteInput.Value())
 	if q == "" {
 		return all

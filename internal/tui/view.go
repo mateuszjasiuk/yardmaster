@@ -1007,7 +1007,8 @@ func (m Model) renderBoardForm(h, innerW int) string {
 // and scrolls around the selection, drawn as a full-width bar.
 func (m Model) renderPalette(h int) string {
 	innerW := panelInnerWidth(m.width, 72)
-	cmds := m.filteredPaletteCommands()
+	all := m.paletteCommands()
+	cmds := m.filterPaletteCommands(all)
 
 	// header, blank, input, blank up top; blank + footer legend at the bottom.
 	top := []string{header("commands", -1), "", "  " + m.paletteInput.View(), ""}
@@ -1015,7 +1016,7 @@ func (m Model) renderPalette(h int) string {
 		keyhint("↑↓", "move"), keyhint("enter", "run"), keyhint("esc", "close"),
 	}, helpStyle.Render("  ·  "))}
 
-	bodyRows := m.paletteBodyRows(h - 2 - len(top) - len(hints)) // 2 for the panel border
+	bodyRows := paletteBodyRows(len(all), h-2-len(top)-len(hints)) // 2 for the panel border
 	var body []string
 	if len(cmds) == 0 {
 		body = append(body, dimStyle.Render("  no matching commands"))
@@ -1035,11 +1036,11 @@ func (m Model) renderPalette(h int) string {
 
 // paletteBodyRows is the height of the palette's list, the same whatever the
 // query, so the panel doesn't shrink while the user types. It follows the
-// agent board's rule (boardBodyRows): as tall as the full list, capped at
-// boardMaxRows and at the space left after boardMargin empty rows above and
-// below the panel. space is the room for the list with no margin.
-func (m Model) paletteBodyRows(space int) int {
-	return max(1, min(len(m.paletteCommands()), boardMaxRows, space-2*boardMargin))
+// agent board's rule (boardBodyRows): as tall as the full list of total rows,
+// capped at boardMaxRows and at the space left after boardMargin empty rows
+// above and below the panel. space is the room for the list with no margin.
+func paletteBodyRows(total, space int) int {
+	return max(1, min(total, boardMaxRows, space-2*boardMargin))
 }
 
 // paletteLine renders one command row: the verb-phrase title on the left and the
