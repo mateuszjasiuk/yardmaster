@@ -28,6 +28,20 @@ type Worktree struct {
 	Path   string // absolute path
 	Branch string // checked-out branch (short name), or "" if detached
 	IsMain bool   // true for the repo's primary working tree
+	Locked bool   // git keeps this worktree locked (`git worktree lock`)
+	// LockReason is the reason git stores with the lock; "" when there is none.
+	LockReason string
+}
+
+// lockInitializing is the reason `git worktree add` puts on the lock it holds
+// while it checks the files out.
+const lockInitializing = "initializing"
+
+// LockedInitializing reports whether git still holds the lock that `git
+// worktree add` takes while it creates a worktree. A ym that is not creating
+// it any more means a create that was killed or crashed half way.
+func (w Worktree) LockedInitializing() bool {
+	return w.Locked && w.LockReason == lockInitializing
 }
 
 // Status is the coarse git state of a worktree.
@@ -183,7 +197,7 @@ func ListWorktrees(r Repo) ([]Worktree, error) {
 }
 
 // parseWorktreeList parses `git worktree list --porcelain` output. Records are
-// separated by blank lines; we only need the worktree path and branch.
+// separated by blank lines; we only need the worktree path, branch and lock.
 func parseWorktreeList(out string) []Worktree {
 	var (
 		wts []Worktree
@@ -206,6 +220,9 @@ func parseWorktreeList(out string) []Worktree {
 		case strings.HasPrefix(line, "branch "):
 			ref := strings.TrimPrefix(line, "branch ")
 			cur.Branch = strings.TrimPrefix(ref, "refs/heads/")
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			cur.Locked = true
+			cur.LockReason = strings.TrimPrefix(strings.TrimPrefix(line, "locked"), " ")
 		case line == "":
 			flush()
 		}
@@ -822,11 +839,21 @@ func RemoveWorktree(r Repo, wt Worktree, deleteBranch bool) error {
 	// now-missing worktree, and delete the folder in the background. Like
 	// remove --force, this discards uncommitted and untracked changes; the
 	// caller confirms this destructive action.
-	// prune skips locked worktrees, so refuse those before moving anything.
-	if locked, err := worktreeLocked(r, wt.Path); err != nil {
+	// prune skips locked worktrees, so a lock is dealt with before moving
+	// anything. The deck's copy of the lock may be old; read it again.
+	current, found, err := findWorktree(r, wt.Path)
+	if err != nil {
 		return err
-	} else if locked {
-		return fmt.Errorf("worktree %s is locked; run `git worktree unlock` first", wt.Path)
+	}
+	if found && current.Locked {
+		if !current.LockedInitializing() {
+			return fmt.Errorf("worktree %s is locked; run `git worktree unlock` first", wt.Path)
+		}
+		// The caller refuses a worktree this ym is still creating, so the lock
+		// is left from a create that was killed or crashed.
+		if _, err := Git(r.Path, "worktree", "unlock", wt.Path); err != nil {
+			return err
+		}
 	}
 	if err := removeWorktreeFolder(r, wt.Path); err != nil {
 		return err
@@ -897,26 +924,22 @@ func deleteBranchIfExists(r Repo, branch string) error {
 	return err
 }
 
-// worktreeLocked reports whether `git worktree list` marks the worktree at
-// path as locked. Paths are compared with symlinks resolved, because git
-// prints them resolved (e.g. /private/var rather than /var on macOS).
-func worktreeLocked(r Repo, path string) (bool, error) {
-	out, err := Git(r.Path, "worktree", "list", "--porcelain")
+// findWorktree returns git's current record of the worktree at path. Paths
+// are compared with symlinks resolved, because git prints them resolved (e.g.
+// /private/var rather than /var on macOS).
+func findWorktree(r Repo, path string) (Worktree, bool, error) {
+	wts, err := ListWorktrees(r)
 	if err != nil {
-		return false, err
+		return Worktree{}, false, err
 	}
 	want := resolvePath(path)
-	inTarget := false
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		switch {
-		case strings.HasPrefix(line, "worktree "):
-			inTarget = resolvePath(strings.TrimPrefix(line, "worktree ")) == want
-		case inTarget && (line == "locked" || strings.HasPrefix(line, "locked ")):
-			return true, nil
+	for _, wt := range wts {
+		if resolvePath(wt.Path) == want {
+			return wt, true, nil
 		}
 	}
-	return false, nil
+
+	return Worktree{}, false, nil
 }
 
 // resolvePath returns path with symlinks resolved, or path unchanged when it

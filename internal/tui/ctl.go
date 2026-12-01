@@ -340,7 +340,7 @@ func (m Model) ctlSpawn(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(err)
 		return m, nil
 	}
-	m.beginCreating(r.Name, req.Name)
+	m.beginCreating(r.Name, req.Name, m.ctrl.BranchFor(req.Name))
 	rr, name, base, model, prompt := *r, req.Name, req.Base, req.Model, req.Text
 	create := func() tea.Msg {
 		wt, warn, err := m.ctrl.Create(rr, name, base)
@@ -860,6 +860,10 @@ func (m Model) ctlRemove(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	}
 	if it.view.WT.IsMain {
 		p.Fail(fmt.Errorf("%s is the repo's main checkout and can't be removed", p.Req.Worktree))
+		return m, nil
+	}
+	if m.isCreating(it.repo.Name, it.view.WT.Branch) {
+		p.Fail(fmt.Errorf("%s is still being created", p.Req.Worktree))
 		return m, nil
 	}
 	if m.ctlRemoveKey != "" && m.ctlRemoveKey != p.Req.Worktree {

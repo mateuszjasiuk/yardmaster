@@ -175,6 +175,20 @@ func TestCtlRemoveParksUntilDeckIdle(t *testing.T) {
 	}
 }
 
+func TestCtlRemoveRefusesWhileCreating(t *testing.T) {
+	m := ctlModel(t)
+	m.beginCreating("r", "a", "a")
+	p, ch := pending(ctl.Request{Op: ctl.OpRemove, Worktree: "r/a"})
+	mm, _ := m.handleCtl(p)
+	m = mm.(Model)
+	if resp := <-ch; resp.OK || resp.Error != "r/a is still being created" {
+		t.Fatalf("resp %+v", resp)
+	}
+	if m.mode == modeConfirmRemove || m.ctlRemoveKey != "" {
+		t.Fatalf("a refused remove must not ask the user: mode %v, parked %q", m.mode, m.ctlRemoveKey)
+	}
+}
+
 func TestCtlRemoveShowsAtOnceOnIdleDeck(t *testing.T) {
 	m := ctlModel(t)
 	p, ch := pending(ctl.Request{Op: ctl.OpRemove, Worktree: "r/a"})
