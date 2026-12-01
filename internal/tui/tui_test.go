@@ -2980,6 +2980,21 @@ func TestRemoveConfirmYDeletesBranch(t *testing.T) {
 	}
 }
 
+func TestArchiveRefusesWhileCreating(t *testing.T) {
+	m := removePromptModel()
+	it := m.active[1]
+	m.beginCreating("r", "cleanwt", "cleanwt")
+
+	m = m.beginArchive(archivePreflightMsg{it: it})
+
+	if m.mode == modeConfirmArchive {
+		t.Fatal("a worktree still being created must not open the archive panel")
+	}
+	if m.status != "cleanwt is still being created" || m.statusLevel != statusError {
+		t.Fatalf("status = %q (level %v), want the still-being-created error", m.status, m.statusLevel)
+	}
+}
+
 func TestArchiveConfirmRemovesWorktreeAndBranch(t *testing.T) {
 	m, repoDir, branch := removeGitModel(t)
 	it := m.active[0]

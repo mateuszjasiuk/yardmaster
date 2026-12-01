@@ -5151,7 +5151,8 @@ func (m Model) handleActiveKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // this ym is still creating is refused: removing it would pull the files out
 // from under the running `git worktree add`.
 func (m Model) beginRemove(it activeItem) Model {
-	if m.isCreating(it.repo.Name, it.view.WT.Branch) {
+	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
+	if stillCreating {
 		m.setError(it.view.WT.Name + " is still being created")
 		return m
 	}
@@ -5170,8 +5171,16 @@ func (m Model) beginRemove(it activeItem) Model {
 	return m
 }
 
+// beginArchive enters the archive confirm panel. Like beginRemove, it refuses
+// a worktree this ym is still creating.
 func (m Model) beginArchive(msg archivePreflightMsg) Model {
 	it := msg.it
+	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
+	if stillCreating {
+		m.stackView.working = false
+		m.setError(it.view.WT.Name + " is still being created")
+		return m
+	}
 	it.view.Dirty = msg.dirty
 	context := removeConfirmContext(it)
 	context = append([]string{
