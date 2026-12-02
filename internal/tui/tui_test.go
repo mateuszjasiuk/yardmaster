@@ -275,7 +275,7 @@ func TestMostRecentWorktree(t *testing.T) {
 func TestPickerKeyJumpsToRecent(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -396,7 +396,7 @@ func TestDeckClickDetailLineMisses(t *testing.T) {
 
 func TestDeckClickOpensSelectedWorktree(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -1512,7 +1512,7 @@ func TestCommandPaletteRunGotoEditor(t *testing.T) {
 // activate against a real (cheap-child) manager.
 func TestCommandPaletteRunOpenWorktree(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -2124,7 +2124,7 @@ func waitForSession(t *testing.T, s *session.Session, want string) {
 func pasteModel(t *testing.T) (Model, *session.Session) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -2235,7 +2235,7 @@ func TestToUVKey(t *testing.T) {
 // TestActivateFlow drives activate → cycle → return → re-activate with cheap
 // child commands (no real nvim/claude needed) and a real session manager.
 func TestActivateFlow(t *testing.T) {
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -2295,7 +2295,7 @@ func TestActivateFlow(t *testing.T) {
 // TestMouseClickFocusesTermPane splits a terminal into two panes and verifies a
 // left click over the non-focused pane moves pane focus onto it.
 func TestMouseClickFocusesTermPane(t *testing.T) {
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -2330,7 +2330,7 @@ func TestMouseClickFocusesTermPane(t *testing.T) {
 }
 
 func TestCloseTermPaneGuardsForegroundProcess(t *testing.T) {
-	keys := config.Default().Keys
+	keys := chordKeys()
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh", Keys: keys,
 	}}
@@ -2454,7 +2454,7 @@ func TestPaletteIncludesContextualFooterActions(t *testing.T) {
 // board cursor opens on it.
 func TestBoardSortsAttentionFirst(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -2592,7 +2592,7 @@ func isQuit(cmd tea.Cmd) bool {
 func busyGuardModel(t *testing.T) (Model, string) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	keys := config.Default().Keys
+	keys := chordKeys()
 	keys.Cycle = "ctrl+o"
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
@@ -4059,7 +4059,7 @@ func TestCreatedWithFileWarningStillOpens(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
-		Keys: config.Default().Keys,
+		Keys: chordKeys(),
 	}}
 	mgr := session.NewManager()
 	t.Cleanup(mgr.CloseAll)
@@ -4139,4 +4139,16 @@ func TestPickAgentNameWithoutNamesUsesAdjectiveNoun(t *testing.T) {
 	if !strings.Contains(got, "-") {
 		t.Errorf("want an adjective-noun name, got %q", got)
 	}
+}
+
+// chordKeys are the default keys plus the chords the defaults dropped for ym
+// mode, so specs written against those chords keep pressing them.
+func chordKeys() config.Keys {
+	keys := config.Default().Keys
+	keys.Picker = "ctrl+g"
+	keys.NextWorktree, keys.PrevWorktree = "ctrl+l", "ctrl+h"
+	keys.ToggleStacks, keys.StackPopup = "ctrl+y", "ctrl+s"
+	keys.SidePanel, keys.Highlight = "ctrl+\\", "ctrl+q"
+
+	return keys
 }

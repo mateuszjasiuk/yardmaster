@@ -20,7 +20,7 @@ import (
 func sidePanelModel(t *testing.T, width int) (Model, *Controller, *session.Manager) {
 	t.Helper()
 	ctrl := &Controller{cfg: config.Config{
-		Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys,
+		Editor: "cat", Agent: "cat", Shell: "sh", Keys: chordKeys(),
 		Display: config.Display{PaneBoxes: true},
 	}}
 	mgr := session.NewManager()

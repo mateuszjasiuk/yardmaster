@@ -383,6 +383,16 @@ type Model struct {
 	helpOpen   bool
 	helpOffset int
 
+	// leader is the [leader] config: the key that enters ym mode and the
+	// letters it reads.
+	leader config.Leader
+	// ymMode is on from the leader key until a key leaves it. ymSeq counts
+	// the keys, so a letter box tick sent before the latest key is ignored; ymLetterBox
+	// shows the box that lists the letters.
+	ymMode      bool
+	ymSeq       int
+	ymLetterBox bool
+
 	// hintSeen records that the user has typed into a session at least once,
 	// which retires the one-line "f1 help" hint shown beneath session bodies.
 	// Reserved as a row until then (see sessionSize / sessionFooterH).
@@ -692,6 +702,7 @@ func New(ctrl *Controller, mgr *session.Manager) Model {
 		sideBySide:      saved.SideBySide,
 		hideContextSize: saved.HideContextSize,
 		keys:            ctrl.Keys(),
+		leader:          ctrl.Leader(),
 		iconMode:        ctrl.DisplayIcons(),
 		sideBySideDim:   ctrl.SideBySideDim(),
 		paneBoxes:       ctrl.PaneBoxes(),
@@ -1989,7 +2000,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseClickMsg:
-		return m.handleMouseClick(msg)
+		return m.leaveYMMode().handleMouseClick(msg)
 	case tea.MouseReleaseMsg:
 		if m.overlayOpen() {
 			return m, nil
@@ -2030,7 +2041,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		// Bubble Tea v2 delivers bracketed paste as its own message type, not a
 		// KeyPressMsg, so it needs routing of its own — see handlePaste.
-		return m.handlePaste(msg)
+		return m.leaveYMMode().handlePaste(msg)
+
+	case ymLetterBoxMsg:
+		return m.showYMLetterBox(msg), nil
 
 	default:
 		// Route everything else (notably the cursor-blink tick from
@@ -3115,18 +3129,18 @@ func (m Model) paletteCommands() []paletteCmd {
 	// 3. View navigation — only meaningful with an active workspace.
 	if m.current != nil {
 		cmds = append(cmds,
-			paletteCmd{title: "go to editor", hint: m.keys.GotoEditor, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenEditor) }},
-			paletteCmd{title: "go to agent", hint: m.keys.GotoAgent, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenAgent) }},
-			paletteCmd{title: "go to terminal", hint: m.keys.GotoTerm, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenTerminal) }},
+			paletteCmd{title: "go to editor", hint: m.actionHint("goto_editor"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenEditor) }},
+			paletteCmd{title: "go to agent", hint: m.actionHint("goto_agent"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenAgent) }},
+			paletteCmd{title: "go to terminal", hint: m.actionHint("goto_term"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenTerminal) }},
 		)
 		if m.screen != screenPicker {
-			cmds = append(cmds, paletteCmd{title: "back to deck", hint: m.keys.Picker, run: func(m Model) (tea.Model, tea.Cmd) {
+			cmds = append(cmds, paletteCmd{title: "back to deck", hint: m.actionHint("picker"), run: func(m Model) (tea.Model, tea.Cmd) {
 				return m.returnToDeck()
 			}})
 		}
 	}
 	if m.returnLocation != nil {
-		cmds = append(cmds, paletteCmd{title: "return to previous location", hint: m.keys.Back, run: func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{title: "return to previous location", hint: m.actionHint("back"), run: func(m Model) (tea.Model, tea.Cmd) {
 			return m.returnToPrevious()
 		}})
 	}
@@ -3135,10 +3149,10 @@ func (m Model) paletteCommands() []paletteCmd {
 	// the bar badge), the board, the new-agent launchers, agent rotation (only
 	// with a pool worth rotating), and the home workspace.
 	if waiting, done := m.attnSummary(); waiting+done > 0 {
-		cmds = append(cmds, paletteCmd{title: "jump to waiting agent", hint: m.keys.Attention, run: func(m Model) (tea.Model, tea.Cmd) { return m.jumpAttention() }})
+		cmds = append(cmds, paletteCmd{title: "jump to waiting agent", hint: m.actionHint("attention"), run: func(m Model) (tea.Model, tea.Cmd) { return m.jumpAttention() }})
 	}
 	cmds = append(cmds,
-		paletteCmd{title: "open agent board (find a session)", hint: m.keys.Palette, run: func(m Model) (tea.Model, tea.Cmd) { return m.openBoard() }},
+		paletteCmd{title: "open agent board (find a session)", hint: m.actionHint("palette"), run: func(m Model) (tea.Model, tea.Cmd) { return m.openBoard() }},
 		paletteCmd{title: "new agent…", run: func(m Model) (tea.Model, tea.Cmd) { return m.openNewAgentForm(), nil }},
 	)
 	rows, _ := m.buildBoard()
@@ -3165,20 +3179,26 @@ func (m Model) paletteCommands() []paletteCmd {
 	}
 	if m.current != nil && m.current.ws != nil && len(m.current.ws.Agents) >= 2 {
 		cmds = append(cmds,
-			paletteCmd{title: "next agent", hint: m.keys.NextAgent, run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateAgent(+1) }},
-			paletteCmd{title: "previous agent", hint: m.keys.PrevAgent, run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateAgent(-1) }},
+			paletteCmd{title: "next agent", hint: m.actionHint("next_agent"), run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateAgent(+1) }},
+			paletteCmd{title: "previous agent", hint: m.actionHint("prev_agent"), run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateAgent(-1) }},
 		)
 	}
 	if len(m.stripGroups()) >= 2 {
 		cmds = append(cmds,
-			paletteCmd{title: "next worktree", hint: m.keys.NextWorktree, run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateWorktree(+1) }},
-			paletteCmd{title: "previous worktree", hint: m.keys.PrevWorktree, run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateWorktree(-1) }},
+			paletteCmd{title: "next worktree", hint: m.actionHint("next_worktree"), run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateWorktree(+1) }},
+			paletteCmd{title: "previous worktree", hint: m.actionHint("prev_worktree"), run: func(m Model) (tea.Model, tea.Cmd) { return m.rotateWorktree(-1) }},
 		)
 	}
-	cmds = append(cmds, paletteCmd{title: "show the stack's PRs and reviews", hint: m.keys.StackPopup, run: func(m Model) (tea.Model, tea.Cmd) { return m.openGhStackPopup() }})
-	cmds = append(cmds, paletteCmd{title: "collapse or expand stacks in the bar", hint: m.keys.ToggleStacks, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleStacks() }})
-	cmds = append(cmds, paletteCmd{title: "open or close the session list", hint: m.keys.SidePanel, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSidePanel() }})
-	cmds = append(cmds, paletteCmd{title: "show nvim and the agent side by side, or one at a time", hint: m.keys.SideBySide, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSideBySide() }})
+	cmds = append(cmds, paletteCmd{title: "show the stack's PRs and reviews", hint: m.actionHint("stack_popup"), run: func(m Model) (tea.Model, tea.Cmd) { return m.openGhStackPopup() }})
+	cmds = append(cmds, paletteCmd{title: "collapse or expand stacks in the bar", hint: m.actionHint("toggle_stacks"), run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleStacks() }})
+	if m.current != nil {
+		cmds = append(cmds, paletteCmd{title: "flag this worktree in the bar", hint: m.actionHint("highlight"), run: func(m Model) (tea.Model, tea.Cmd) {
+			m.toggleHighlight()
+			return m, nil
+		}})
+	}
+	cmds = append(cmds, paletteCmd{title: "open or close the session list", hint: m.actionHint("side_panel"), run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSidePanel() }})
+	cmds = append(cmds, paletteCmd{title: "show nvim and the agent side by side, or one at a time", hint: m.actionHint("side_by_side"), run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleSideBySide() }})
 	if m.contextHintsOn() {
 		title := "hide context size on the session list"
 		if m.hideContextSize {
@@ -3186,26 +3206,26 @@ func (m Model) paletteCommands() []paletteCmd {
 		}
 		cmds = append(cmds, paletteCmd{title: title, run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleContextSize() }})
 	}
-	cmds = append(cmds, paletteCmd{title: "open home workspace", hint: m.keys.GlobalConfig, run: func(m Model) (tea.Model, tea.Cmd) { return m.activateGlobalConfig() }})
+	cmds = append(cmds, paletteCmd{title: "open home workspace", hint: m.actionHint("global_config"), run: func(m Model) (tea.Model, tea.Cmd) { return m.activateGlobalConfig() }})
 
 	// 5. Terminal panes — each switches to the terminal screen first, so the
 	// palette can split/zoom/close from any screen (strictly more capable than
 	// the chords, which are terminal-screen only).
 	if m.current != nil {
 		cmds = append(cmds,
-			paletteCmd{title: "split terminal right", hint: m.keys.TermSplitV, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "split terminal right", hint: m.actionHint("term_split_v"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = screenTerminal
 				return m.splitTerm(session.SplitV)
 			}},
-			paletteCmd{title: "split terminal below", hint: m.keys.TermSplitH, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "split terminal below", hint: m.actionHint("term_split_h"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = screenTerminal
 				return m.splitTerm(session.SplitH)
 			}},
-			paletteCmd{title: "zoom terminal pane", hint: m.keys.TermZoom, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "zoom terminal pane", hint: m.actionHint("term_zoom"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = screenTerminal
 				return m.toggleZoom()
 			}},
-			paletteCmd{title: "close terminal pane", hint: m.keys.TermClose, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "close terminal pane", hint: m.actionHint("term_close"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = screenTerminal
 				return m.closeTermPane()
 			}},
@@ -3219,10 +3239,10 @@ func (m Model) paletteCommands() []paletteCmd {
 				hint string
 				dir  session.FocusDir
 			}{
-				{"left", m.keys.TermFocusLeft, session.FocusLeft},
-				{"down", m.keys.TermFocusDown, session.FocusDown},
-				{"up", m.keys.TermFocusUp, session.FocusUp},
-				{"right", m.keys.TermFocusRight, session.FocusRight},
+				{"left", m.actionHint("term_focus_left"), session.FocusLeft},
+				{"down", m.actionHint("term_focus_down"), session.FocusDown},
+				{"up", m.actionHint("term_focus_up"), session.FocusUp},
+				{"right", m.actionHint("term_focus_right"), session.FocusRight},
 			} {
 				if session.FocusPaneDir(bounds, ws.ActiveTerm, item.dir) < 0 {
 					continue
@@ -3245,14 +3265,14 @@ func (m Model) paletteCommands() []paletteCmd {
 	// palette's common open/create/navigation rows from its initial viewport.
 	if m.current != nil {
 		cmds = append(cmds,
-			paletteCmd{title: "cycle view next", hint: m.keys.Cycle, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "cycle view next", hint: m.actionHint("cycle"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = m.screen.next()
 				if m.screen == screenAgent {
 					m.clearWorkspaceAttention()
 				}
 				return m, nil
 			}},
-			paletteCmd{title: "cycle view previous", hint: m.keys.CycleBack, run: func(m Model) (tea.Model, tea.Cmd) {
+			paletteCmd{title: "cycle view previous", hint: m.actionHint("cycle_back"), run: func(m Model) (tea.Model, tea.Cmd) {
 				m.screen = m.screen.prev()
 				if m.screen == screenAgent {
 					m.clearWorkspaceAttention()
@@ -3291,7 +3311,7 @@ func (m Model) paletteCommands() []paletteCmd {
 	// 6. Misc / global — always available. Quit sits last and reuses the picker's
 	// ctrl+c guard: with a busy hosted agent it drops to the deck and asks first.
 	if m.usageEnabled() {
-		cmds = append(cmds, paletteCmd{title: "show usage limits", hint: m.keys.Usage, run: func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{title: "show usage limits", hint: m.actionHint("usage"), run: func(m Model) (tea.Model, tea.Cmd) {
 			m.usageOpen = true
 			return m, nil
 		}})
@@ -3303,7 +3323,7 @@ func (m Model) paletteCommands() []paletteCmd {
 			cmds = append(cmds, m.loadCmd(), m.startSessionPRFetches())
 			return m, tea.Batch(cmds...)
 		}},
-		paletteCmd{title: "help", hint: m.keys.Help, run: func(m Model) (tea.Model, tea.Cmd) {
+		paletteCmd{title: "help", hint: m.actionHint("help"), run: func(m Model) (tea.Model, tea.Cmd) {
 			m.helpOpen = true
 			return m, nil
 		}},
@@ -4149,6 +4169,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenSetup {
 		return m.handleSetupKey(msg)
 	}
+	m, cmd, handled := m.handleLeader(msg)
+	if handled {
+		return m, cmd
+	}
+
+	return m.dispatchKey(msg)
+}
+
+// dispatchKey sends a key that ym mode didn't take to the overlay, the chord
+// or the screen that owns it.
+func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Help is modal and reachable from anywhere (including inside a session). Any
 	// key dismisses it. A key that is one of ym's own reserved action keys does
 	// double duty: it closes help AND performs its action, so opening help and
@@ -4370,36 +4401,6 @@ func restoredSessionIndex(sessions []*session.Session, target *session.Session, 
 		}
 	}
 	return clamp(fallback, 0, max(0, len(sessions)-1))
-}
-
-// isReservedActionKey reports whether s is one of ym's own reserved keys that
-// should still fire when it dismisses the help overlay (see handleKey). The
-// globally-reserved keys apply on every screen; keyHelp is intentionally absent
-// (dismissing help already satisfies its toggle, and re-dispatching it would
-// re-open the overlay). The usage key is only reserved on the agent screen and
-// the terminal-pane keys only on the terminal screen — elsewhere they are
-// ordinary session input, so treating them as reserved would forward the key
-// into the session beneath, exactly the leak the help swallow prevents.
-func (m Model) isReservedActionKey(s string) bool {
-	switch s {
-	case m.keys.Cycle, m.keys.CycleBack, m.keys.Picker, m.keys.Palette,
-		m.keys.Attention, m.keys.Highlight, m.keys.GlobalConfig, m.keys.NextAgent, m.keys.PrevAgent,
-		m.keys.NextWorktree, m.keys.PrevWorktree, m.keys.ToggleStacks, m.keys.SidePanel, m.keys.SideBySide, m.keys.StackPopup,
-		m.keys.CommandPalette, m.keys.GotoEditor, m.keys.GotoAgent, m.keys.GotoTerm:
-		return true
-	}
-	if s == m.keys.Usage && m.screen == screenAgent && m.usageEnabled() {
-		return true
-	}
-	if m.screen == screenTerminal {
-		switch s {
-		case m.keys.TermSplitV, m.keys.TermSplitH, m.keys.TermZoom, m.keys.TermClose,
-			m.keys.TermFocusLeft, m.keys.TermFocusDown, m.keys.TermFocusUp, m.keys.TermFocusRight,
-			m.keys.TermScrollUp, m.keys.TermScrollDown:
-			return true
-		}
-	}
-	return false
 }
 
 func (m Model) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -5004,10 +5005,7 @@ func (m Model) handlePicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// The picker key jumps straight to the most recently activated worktree, so
 	// it toggles: session -> picker -> back to the most recent work.
 	if msg.String() == m.keys.Picker {
-		if r, w, p, ok := m.mostRecentWorktree(); ok {
-			return m.activate(r, w, p)
-		}
-		return m, nil
+		return m.togglePicker()
 	}
 	if msg.String() == "tab" {
 		return m.toggleFocus()

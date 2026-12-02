@@ -1,0 +1,298 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/config"
+)
+
+var (
+	keyLeader = tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl}
+	keySpace  = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+)
+
+func letter(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+// ymModel is sidePanelModel with the default keys and leader, so the dropped
+// chords are off as they are for a user without a config.
+func ymModel(t *testing.T) Model {
+	t.Helper()
+	m, _, _ := sidePanelModel(t, 100)
+	m.keys = config.Default().Keys
+	m.leader = config.Default().Leader
+
+	return m
+}
+
+func TestYMActionsCoverEveryKey(t *testing.T) {
+	var names []string
+	for _, a := range ymActions {
+		names = append(names, a.name)
+	}
+	for _, name := range config.KeyNames() {
+		if !config.IsBoardKey(name) && !slices.Contains(names, name) {
+			t.Errorf("[keys] %s has no ym action", name)
+		}
+	}
+	for _, name := range names {
+		if !slices.Contains(config.KeyNames(), name) {
+			t.Errorf("ym action %s is not a [keys] name", name)
+		}
+	}
+	for name := range config.DefaultLeaderLetters() {
+		if !slices.Contains(names, name) {
+			t.Errorf("default letter for %s has no ym action", name)
+		}
+	}
+}
+
+func TestYMModeMoveKeysStayOpen(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+
+	m = typeKeys(t, m, keyLeader, letter('2'))
+	if m.screen != screenAgent || !m.ymMode {
+		t.Fatalf("2 should show the agent and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+	}
+	m = typeKeys(t, m, letter('3'))
+	if m.screen != screenTerminal || !m.ymMode {
+		t.Fatalf("3 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+	}
+	m = typeKeys(t, m, keyEsc)
+	if m.ymMode {
+		t.Fatal("esc should leave ym mode")
+	}
+}
+
+func TestYMModeOpenKeysLeave(t *testing.T) {
+	m := ymModel(t)
+
+	m = typeKeys(t, m, keyLeader, letter('p'))
+	if !m.paletteOpen || m.ymMode {
+		t.Fatalf("p should open the palette and leave ym mode, got palette %v ym %v", m.paletteOpen, m.ymMode)
+	}
+	m = typeKeys(t, m, letter('z'))
+	if got := m.paletteInput.Value(); got != "z" {
+		t.Fatalf("the palette should own the next key, its search is %q", got)
+	}
+}
+
+func TestYMModeSpaceOpensThePalette(t *testing.T) {
+	m := ymModel(t)
+
+	m = typeKeys(t, m, keyLeader, keySpace)
+	if !m.paletteOpen || m.ymMode {
+		t.Fatalf("space should open the palette and leave ym mode, got palette %v ym %v", m.paletteOpen, m.ymMode)
+	}
+}
+
+func TestYMModeUnknownLetterLeavesAndIsDropped(t *testing.T) {
+	m := ymModel(t)
+	m.hintSeen = false
+
+	m = typeKeys(t, m, keyLeader, letter('q'))
+	if m.ymMode {
+		t.Fatal("an unknown letter should leave ym mode")
+	}
+	if !strings.Contains(m.status, "ym mode: q does nothing") {
+		t.Fatalf("status = %q, want the unknown letter named", m.status)
+	}
+	if m.hintSeen {
+		t.Fatal("the letter must not reach the pane")
+	}
+}
+
+func TestYMModeShiftedLetters(t *testing.T) {
+	for name, key := range map[string]tea.KeyPressMsg{
+		"text":  {Code: 's', Mod: tea.ModShift, ShiftedCode: 'S', Text: "S"},
+		"kitty": {Code: 's', Mod: tea.ModShift, ShiftedCode: 'S'},
+		"plain": {Code: 's', Mod: tea.ModShift},
+	} {
+		m := ymModel(t)
+		before := m.stacksExpanded
+		m = typeKeys(t, m, keyLeader, key)
+		if m.stacksExpanded == before || m.ymMode {
+			t.Errorf("%s: S should toggle stacks and leave ym mode", name)
+		}
+	}
+
+	m := ymModel(t)
+	before := m.sideBySide
+	m = typeKeys(t, m, keyLeader, tea.KeyPressMsg{Code: '\\', Mod: tea.ModShift, ShiftedCode: '|'})
+	if m.sideBySide == before {
+		t.Error("| from a kitty terminal should toggle side by side")
+	}
+}
+
+func TestYMModeLeaderTwiceSendsNUL(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenTerminal
+	s := m.activeSession()
+
+	// A kitty terminal may give the key a text; the pane must still get NUL.
+	m = typeKeys(t, m, keyLeader, tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl, Text: " "}, keyEnter)
+	if m.ymMode {
+		t.Fatal("the leader twice should leave ym mode")
+	}
+	waitForSession(t, s, "^@")
+}
+
+func TestYMModeTermKeysOffTheTerminal(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+
+	m = typeKeys(t, m, keyLeader, letter('j'))
+	if m.ymMode || !strings.Contains(m.status, "only on the terminal view") {
+		t.Fatalf("j on the editor should leave ym mode and say why, got ym %v status %q", m.ymMode, m.status)
+	}
+
+	m = typeKeys(t, m, keyLeader, letter('v'))
+	if m.screen != screenTerminal || len(m.current.ws.Terms) != 2 {
+		t.Fatalf("v should switch to the terminal and split it, got screen %v and %d panes", m.screen, len(m.current.ws.Terms))
+	}
+}
+
+func TestYMModeSideBySideFocus(t *testing.T) {
+	m := ymModel(t)
+	m.sideBySide = true
+	m.width = 200
+	m.screen = screenEditor
+	if !m.sideBySideShown() {
+		t.Skip("side by side needs a wider screen in this setup")
+	}
+
+	m = typeKeys(t, m, keyLeader, letter('l'))
+	if m.screen != screenAgent || !m.ymMode {
+		t.Fatalf("l side by side should move to the agent and stay, got screen %v ym %v", m.screen, m.ymMode)
+	}
+	m = typeKeys(t, m, letter('h'))
+	if m.screen != screenEditor {
+		t.Fatalf("h side by side should move back to nvim, got %v", m.screen)
+	}
+}
+
+func TestYMModeLeaderClosesHelp(t *testing.T) {
+	m := ymModel(t)
+	m.helpOpen = true
+
+	m = typeKeys(t, m, keyLeader)
+	if m.helpOpen || !m.ymMode {
+		t.Fatalf("the leader should close help and enter ym mode, got help %v ym %v", m.helpOpen, m.ymMode)
+	}
+}
+
+func TestYMModeLeaderGoesToAnOpenOverlay(t *testing.T) {
+	m := ymModel(t)
+	mm, _ := m.openBoard()
+	m = mm.(Model)
+
+	m = typeKeys(t, m, keyLeader)
+	if m.ymMode || !m.boardOpen {
+		t.Fatalf("with the board open the leader is the board's key, got ym %v board %v", m.ymMode, m.boardOpen)
+	}
+}
+
+func TestYMModeEndsOnClickAndPaste(t *testing.T) {
+	m := ymModel(t)
+
+	m = typeKeys(t, m, keyLeader)
+	mm, _ := m.Update(tea.MouseClickMsg{X: 1, Y: 1})
+	if mm.(Model).ymMode {
+		t.Fatal("a click should leave ym mode")
+	}
+
+	m = typeKeys(t, m, keyLeader)
+	mm, _ = m.Update(tea.PasteMsg{Content: "x"})
+	if mm.(Model).ymMode {
+		t.Fatal("a paste should leave ym mode")
+	}
+}
+
+func TestYMModeDeckLetters(t *testing.T) {
+	m := ymModel(t)
+
+	m = typeKeys(t, m, keyLeader, letter('g'))
+	if m.screen != screenPicker || m.ymMode {
+		t.Fatalf("g should go to the deck and leave ym mode, got screen %v ym %v", m.screen, m.ymMode)
+	}
+	m = typeKeys(t, m, keyLeader, letter('2'))
+	if m.screen != screenAgent {
+		t.Fatalf("2 on the deck should open the agent view, got %v", m.screen)
+	}
+}
+
+func TestYMLetterBoxWaitsForTheLatestKey(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+
+	m = typeKeys(t, m, keyLeader)
+	first := ymLetterBoxMsg{seq: m.ymSeq}
+	m = typeKeys(t, m, letter('2'))
+	m = m.showYMLetterBox(first)
+	if m.ymLetterBox {
+		t.Fatal("a tick sent before the latest key must not open the hint")
+	}
+	m = m.showYMLetterBox(ymLetterBoxMsg{seq: m.ymSeq})
+	if !m.ymLetterBox {
+		t.Fatal("the tick of the latest key should open the hint")
+	}
+
+	m = typeKeys(t, m, keyEsc, keyLeader)
+	m = m.showYMLetterBox(first)
+	if m.ymLetterBox {
+		t.Fatal("a tick from an earlier ym mode must not open the hint")
+	}
+}
+
+func TestReservedKeysComeFromTheActionTable(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+	m.keys.StackPopup = "ctrl+s"
+
+	if !m.isReservedActionKey("ctrl+s") {
+		t.Error("a chord set in [keys] should be reserved")
+	}
+	if m.isReservedActionKey("") {
+		t.Error("an empty key is never reserved")
+	}
+	if m.isReservedActionKey(m.keys.TermSplitV) {
+		t.Error("a pane key is only reserved on the terminal view")
+	}
+	if m.isReservedActionKey(m.keys.Help) {
+		t.Error("the help key only closes help")
+	}
+}
+
+func TestYMModeLeaderOverHelpOnTheBoardOnlyClosesHelp(t *testing.T) {
+	m := ymModel(t)
+	mm, _ := m.openBoard()
+	m = mm.(Model)
+	m.helpOpen = true
+
+	m, _, handled := m.handleLeader(keyLeader)
+	if !handled {
+		t.Fatal("the leader that closes help must not go on to the board")
+	}
+	if m.helpOpen || m.ymMode || !m.boardOpen {
+		t.Fatalf("the leader over help on the board should only close help, got help %v ym %v board %v", m.helpOpen, m.ymMode, m.boardOpen)
+	}
+}
+
+func TestYMModeSideBySideUpDownLeave(t *testing.T) {
+	m := ymModel(t)
+	m.sideBySide = true
+	m.width = 200
+	m.screen = screenEditor
+	if !m.sideBySideShown() {
+		t.Skip("side by side needs a wider screen in this setup")
+	}
+
+	m = typeKeys(t, m, keyLeader, letter('j'))
+	if m.ymMode || !strings.Contains(m.status, "only on the terminal view") {
+		t.Fatalf("j side by side should leave ym mode and say why, got ym %v status %q", m.ymMode, m.status)
+	}
+}

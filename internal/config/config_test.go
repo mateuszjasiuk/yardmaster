@@ -186,7 +186,7 @@ func TestDefaultKeymap(t *testing.T) {
 		"goto_editor": "alt+1", "goto_agent": "alt+2", "goto_term": "alt+3",
 		"palette": "alt+a", "global": "alt+g",
 		"board_new": "ctrl+e", "board_rst": "ctrl+r", "board_rm": "ctrl+d", "board_dis": "ctrl+x", "board_up": "ctrl+k", "board_down": "ctrl+j", "prompt": "alt+y", "back": "alt+b",
-		"next_wt": "ctrl+l", "prev_wt": "ctrl+h", "stacks": "ctrl+y", "popup": "ctrl+s", "side_panel": "ctrl+\\", "side_by_side": "ctrl+shift+\\",
+		"next_wt": "", "prev_wt": "", "stacks": "", "popup": "", "side_panel": "", "side_by_side": "ctrl+shift+\\",
 		"split_v": "alt+v", "split_h": "alt+s", "zoom": "alt+z", "close": "alt+x",
 		"focus_left": "alt+h", "focus_down": "alt+j", "focus_up": "alt+k", "focus_right": "alt+l",
 	}
@@ -717,5 +717,80 @@ func TestLoadRejectsBlankAgentName(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "agent_names") {
 		t.Errorf("want an error naming agent_names, got %v", err)
+	}
+}
+
+func TestDefaultLeader(t *testing.T) {
+	d := Default()
+	if d.Leader.Key != "ctrl+space" {
+		t.Fatalf("leader key = %q, want ctrl+space", d.Leader.Key)
+	}
+	for name, want := range map[string]string{"stack_popup": "s", "toggle_stacks": "S", "next_worktree": "]", "picker": "g"} {
+		if got := d.Leader.Letters[name]; got != want {
+			t.Errorf("leader.%s = %q, want %q", name, got, want)
+		}
+	}
+	if d.Keys.Picker != "" || d.Keys.Highlight != "" {
+		t.Errorf("dropped chords still set: picker %q, highlight %q", d.Keys.Picker, d.Keys.Highlight)
+	}
+}
+
+func TestLoadLeaderMergesOverDefaults(t *testing.T) {
+	cfg := loadTOML(t, "[leader]\nkey = \"ctrl+o\"\nstack_popup = \"o\"\nhelp = \"\"\n")
+	if cfg.Leader.Key != "ctrl+o" {
+		t.Fatalf("leader key = %q, want ctrl+o", cfg.Leader.Key)
+	}
+	if got := cfg.Leader.Letters["stack_popup"]; got != "o" {
+		t.Fatalf("stack_popup = %q, want o", got)
+	}
+	if got := cfg.Leader.Letters["help"]; got != "" {
+		t.Fatalf("help = %q, want it turned off", got)
+	}
+	if got := cfg.Leader.Letters["picker"]; got != "g" {
+		t.Fatalf("unset letter lost its default: picker = %q", got)
+	}
+	if Default().Leader.Letters["stack_popup"] != "s" {
+		t.Fatal("loading changed the defaults")
+	}
+}
+
+func TestLoadLeaderOff(t *testing.T) {
+	cfg := loadTOML(t, "[leader]\nkey = \"\"\n[keys]\npicker = \"ctrl+g\"\n")
+	if cfg.Leader.Key != "" {
+		t.Fatalf("leader key = %q, want off", cfg.Leader.Key)
+	}
+}
+
+func TestLoadLeaderMayShareABoardKey(t *testing.T) {
+	cfg := loadTOML(t, "[leader]\nkey = \"ctrl+e\"\n")
+	if cfg.Leader.Key != "ctrl+e" {
+		t.Fatalf("leader key = %q, want ctrl+e", cfg.Leader.Key)
+	}
+}
+
+func TestLoadRejectsBadLeader(t *testing.T) {
+	cases := map[string]string{
+		"[leader]\nkey = \"alt+a\"":                               "keys.palette",
+		"[leader]\nkey = \"ctrl+g\"\n[keys]\npicker = \"ctrl+g\"": "keys.picker",
+		"[leader]\nstack_popup = \"g\"":                           "leader.stack_popup",
+		"[leader]\nstack_popup = \"ss\"":                          "leader.stack_popup",
+		"[leader]\nstack_popup = \" \"":                           "leader.stack_popup",
+		"[leader]\nstack_popp = \"o\"":                            "leader.stack_popp",
+		"[leader]\nboard_new = \"o\"":                             "leader.board_new",
+		"[leader]\nkey = \"s\"":                                   "leader.stack_popup",
+		"[leader]\nstack_popup = 1":                               "leader.stack_popup",
+	}
+	for body, want := range cases {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.toml")
+		content := "root = " + strconv.Quote(dir) + "\n" + body + "\n"
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("YM_CONFIG", path)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want an error naming %s, got %v", body, want, err)
+		}
 	}
 }

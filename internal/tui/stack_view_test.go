@@ -838,7 +838,7 @@ func stackNavModel(t *testing.T) (Model, string) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: "cat", Shell: "sh",
-		Keys: config.Default().Keys,
+		Keys: chordKeys(),
 	}}
 	mgr := session.NewManager()
 	t.Cleanup(mgr.CloseAll)

@@ -30,7 +30,7 @@ func sampleModel() Model {
 			{WT: repo.Worktree{Repo: "api", Name: "spike", Branch: "spike"}, Live: true},
 		}},
 	}
-	m := New(&Controller{cfg: config.Config{Keys: config.Default().Keys}}, session.NewManager())
+	m := New(&Controller{cfg: config.Config{Keys: chordKeys()}}, session.NewManager())
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 72, Height: 24})
 	m = mm.(Model)
 	m.groups = groups

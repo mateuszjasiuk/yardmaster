@@ -59,11 +59,11 @@ changes a stack. Once ym has asked GitHub about the branch's PR (see the session
 [usage.md](usage.md)), `pr=` and the session list show GitHub's answer instead.
 
 - The bar's strip keeps a stack's open worktrees together, bottom to top, and collapses each stack
-  you're not in to one item (`⛁ #1369`, with its most urgent state). `ctrl+y` shows them all in full
-  instead; ym remembers the choice. `ctrl+h` / `ctrl+l` treat a collapsed stack as one stop and
+  you're not in to one item (`⛁ #1369`, with its most urgent state). `ctrl+space S` shows them all in
+  full instead; ym remembers the choice. `ctrl+space [` / `]` treat a collapsed stack as one stop and
   open the worktree you used last in it.
 - The deck lists every stack in full under a `⛁ #1369` header, with each worktree's position and PR.
-- `ctrl+s` lists every branch of the current stack (the selected one on the deck) with its PR's
+- `ctrl+space s` lists every branch of the current stack (the selected one on the deck) with its PR's
   state, review and checks. ym asks GitHub through `gh` only when the popup opens, at most once a
   minute, or on `r`. `enter` opens the branch's session and `o` its PR.
 

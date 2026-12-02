@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
-	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
@@ -41,7 +40,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // loadingModel is the sample deck with the default keys, for the restart hint.
 func loadingModel() Model {
 	m := sampleModel()
-	m.keys = config.Default().Keys
+	m.keys = chordKeys()
 
 	return m
 }

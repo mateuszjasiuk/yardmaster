@@ -93,8 +93,8 @@ program that exits before it draws anything leaves a red `claude exited before i
 
 - `alt+]` / `alt+[` cycle the views (nvim → agent → terminal → nvim), and `alt+1` / `alt+2` /
   `alt+3` jump straight to one.
-- `ctrl+g` returns to the deck. From the deck, `ctrl+g` jumps to your most recently opened
-  worktree, so it toggles between the deck and your latest work.
+- `ctrl+space g` returns to the deck. From the deck, `ctrl+space g` jumps to your most recently
+  opened worktree, so it toggles between the deck and your latest work.
 - **Terminal panes:** `alt+v` / `alt+s` split right / below, `alt+z` zooms, `alt+x` closes,
   `alt+h/j/k/l` move focus. `shift+pgup` / `shift+pgdown` walk a pane's scrollback.
 - **Side by side:** `ctrl+|` (`ctrl+shift+\`) shows nvim on the left and the focused agent on the
@@ -103,8 +103,8 @@ program that exits before it draws anything leaves a red `claude exited before i
   icons. Cycling treats the two as one stop (side by side → terminal → side by side). Side by side
   needs 121 columns; without an agent nvim fills the width. ym remembers the choice. Your terminal
   has to report `ctrl+|` as its own key (the kitty keyboard protocol); without it the key arrives
-  as `ctrl+\`, so pick another `side_by_side` key.
-- **Session list:** `ctrl+\` opens the bar's open worktrees on the left, in the same order, under
+  as `ctrl+\`, so use `ctrl+space |` or pick another `side_by_side` key.
+- **Session list:** `ctrl+space w` opens the bar's open worktrees on the left, in the same order, under
   their repo, and under their feature (`⚑ name`, see [ctl.md](ctl.md)) or gh stack. A feature's
   manager comes first, marked `★`. Each agent session is a box: its sign (`!` waiting, `✓` done, `●`
   working, `…` starting) and name in the top border, its worktree inside, with a blank row after each box (a line under its left corner joins the
@@ -147,15 +147,15 @@ In each repo, the main checkout comes first, unless it belongs to a feature. The
 worktrees of a feature (the manager, then the members, a gh stack's members in stack order), then
 the repo's other worktrees by name. Inside a feature, a gh stack is neither grouped nor folded.
 
-- Click a name to jump there, or press `ctrl+h` / `ctrl+l` to move left / right like tabs
-  (wrapping). ym takes these two keys from the programs inside it, such as nvim and the shell.
+- Click a name to jump there, or press `ctrl+space [` / `ctrl+space ]` to move left / right like
+  tabs (wrapping). ym mode stays on, so `]` again moves on.
 - With more than one repo open, each repo's worktrees follow its name
   (`front: beta · zeta │ back: alpha`); the repo names are hidden first when space is short.
-- **Flags:** `ctrl+q` flags the current worktree with a colour, so you can mark the ones you want
+- **Flags:** `ctrl+space f` flags the current worktree with a colour, so you can mark the ones you want
   to come back to. Each flag takes the next free colour from `display.highlight_colors` (purple,
-  cyan, pink, teal by default) and starts again from the first when all are taken. Press `ctrl+q`
+  cyan, pink, teal by default) and starts again from the first when all are taken. Press it
   again to remove the flag. While an agent is working, done or waiting, its status colour shows
-  instead; the board always shows the flag colour. On a white worktree `ctrl+q` dismisses its "your
+  instead; the board always shows the flag colour. On a white worktree it dismisses its "your
   turn" and makes it dim.
 - **Attention:** `alt+n` (from anywhere) jumps into the agent that most needs you: waiting on input
   first, then unread completions. Pressing it again cycles to the next one. Clicking the `! N`
@@ -185,14 +185,37 @@ and bar labels include the provider.
 Every new agent gets a name no other session uses, by default a first-generation Pokémon
 (`agent_names` in [config.md](config.md)). Claude gets it as its session name (`claude -n`).
 
+## ym mode
+
+`ctrl+space` (the leader) turns on ym mode: the next key is a letter for ym instead of input for
+the program in the pane. The bar shows a cyan `YM` sign and the pane's border turns cyan. After a
+second without a key, a box over the bottom of the pane lists the letters.
+
+- **Move letters keep ym mode on**, so you can press them again: `1` / `2` / `3` views, `]` / `[`
+  worktrees, `.` / `,` agents, `h/j/k/l` pane focus (side by side, `h` / `l` move between nvim and
+  the agent), `n` the agent that needs you.
+- **Open letters run and leave ym mode:** `b` back, `a` agent board, `p` or `space` command palette,
+  `s` stack popup, `S` collapse stacks, `f` flag, `w` session list, `|` side by side, `g` deck,
+  `~` home workspace, `u` usage, `?` help; `v` / `-` split the terminal right / below, `z` zoom,
+  `x` close (these four switch to the terminal view first).
+- `esc` leaves. `ctrl+space` again leaves and sends `ctrl+space` to the program (nvim's completion,
+  say). A letter with no action leaves, is not sent to the program, and the bar says so. A click
+  or a paste leaves too.
+- The leader works on session screens and on the deck. In a text field, a confirm prompt or an
+  overlay (board, palette, popups) it goes where keys go today; with help open it closes help.
+
+Every letter, and the leader itself, can be changed in `[leader]` ([config.md](config.md#leader)).
+
 ## Command palette, help and usage
 
 ![The searchable ym command palette with live keyboard shortcuts](screenshots/command-palette.png)
 
 - `alt+p` (anywhere) opens the **command palette**: a fuzzy-searchable list of every ym action
-  with its current key, so you can run any action and learn its key. `enter` runs, `esc` closes.
+  with its current key (its chord, or its ym mode letter as `ctrl+space s`), so you can run any
+  action and learn its key. `enter` runs, `esc` closes.
   Like the agent board, it keeps one height while you type: up to 20 rows; a longer list scrolls.
-- `f1` (anywhere) or `?` (in the deck) shows the key and legend overlay; any key closes it.
+- `f1` (anywhere) or `?` (in the deck) shows the key and legend overlay, with each action's chord
+  and its ym mode letter; any key closes it.
 - `alt+u` shows plan usage for every enabled provider. The gauge in the bar follows the focused
   agent, so a Claude session never shows Codex usage and the other way round.
 
@@ -215,27 +238,30 @@ Every new agent gets a name no other session uses, by default a first-generation
 
 ## Keys
 
-| Key | What it does |
-|---|---|
-| `ctrl+g` | deck (from the deck: latest worktree) |
-| `alt+1` / `alt+2` / `alt+3` | nvim / agent / terminal view |
-| `alt+]` / `alt+[` | next / previous view |
-| `ctrl+shift+\` | nvim and the agent side by side |
-| `ctrl+\` | session list |
-| `ctrl+h` / `ctrl+l` | previous / next worktree |
-| `ctrl+y` | collapse or expand gh stacks in the bar |
-| `ctrl+s` | current gh stack's PRs, reviews and checks |
-| `ctrl+q` | flag the worktree with a colour |
-| `alt+n` | agent that needs you (repeat to cycle) |
-| `alt+b` | back to the previous place |
-| `alt+a` | agent board |
-| `ctrl+e` / `ctrl+r` / `ctrl+d` / `ctrl+x` | in the board: new / restart / remove / dismiss |
-| `f3` / `f4` | previous / next agent in the worktree |
-| `alt+v` / `alt+s` | split the terminal right / below |
-| `alt+z` / `alt+x` | zoom / close the terminal pane |
-| `alt+h/j/k/l` | move focus between panes |
-| `shift+pgup` / `shift+pgdown` | scroll a pane |
-| `alt+g` | home-directory workspace |
-| `alt+u` | plan usage |
-| `alt+p` | command palette |
-| `f1` | key overlay |
+`ctrl+space` then a letter is ym mode (see [above](#ym-mode)); the letters are in the second
+column. An empty first column means the action has no chord by default.
+
+| Key | ym mode | What it does |
+|---|---|---|
+| | `g` | deck (from the deck: latest worktree) |
+| `alt+1` / `alt+2` / `alt+3` | `1` / `2` / `3` | nvim / agent / terminal view |
+| `alt+]` / `alt+[` | | next / previous view |
+| `ctrl+shift+\` | `\|` | nvim and the agent side by side |
+| | `w` | session list |
+| | `[` / `]` | previous / next worktree |
+| | `S` | collapse or expand gh stacks in the bar |
+| | `s` | current gh stack's PRs, reviews and checks |
+| | `f` | flag the worktree with a colour |
+| `alt+n` | `n` | agent that needs you (repeat to cycle) |
+| `alt+b` | `b` | back to the previous place |
+| `alt+a` | `a` | agent board |
+| `ctrl+e` / `ctrl+r` / `ctrl+d` / `ctrl+x` | | in the board: new / restart / remove / dismiss |
+| `f3` / `f4` | `,` / `.` | previous / next agent in the worktree |
+| `alt+v` / `alt+s` | `v` / `-` | split the terminal right / below |
+| `alt+z` / `alt+x` | `z` / `x` | zoom / close the terminal pane |
+| `alt+h/j/k/l` | `h/j/k/l` | move focus between panes |
+| `shift+pgup` / `shift+pgdown` | | scroll a pane |
+| `alt+g` | `~` | home-directory workspace |
+| `alt+u` | `u` | plan usage |
+| `alt+p` | `p` or `space` | command palette |
+| `f1` | `?` | key overlay |

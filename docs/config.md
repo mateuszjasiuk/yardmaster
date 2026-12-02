@@ -107,7 +107,7 @@ side_by_side_dim = "faint" # faint | gray
 # A rounded box around nvim and the agent, named in its top border. Off brings
 # back the line under the bar and the divider between them side by side.
 pane_boxes = true
-# The colours ctrl+q gives flagged worktrees in the bar, in order ("#RRGGBB").
+# The colours the flag key (ctrl+space f) gives flagged worktrees in the bar, in order ("#RRGGBB").
 highlight_colors = ["#BB80B3", "#B2CCD6", "#FF9CAC", "#80CBC4"]
 
 # The diff viewer (deck `v` and the stack `d` preview). All optional.
@@ -150,10 +150,15 @@ configurations should use `[agents.claude]` instead.
 
 ## Keys
 
-Reserved navigation keys are not forwarded to the programs inside the panes. Defaults use alt
-(option-as-meta) chords so they don't collide with LazyVim, zsh, Claude Code or Codex. Every key
-can be changed, and an empty string (`""`) turns one off. What each one does is in
-[usage.md](usage.md#keys).
+ym has two ways to run an action: a direct chord from `[keys]`, and a letter after the leader
+key from `[leader]` (ym mode, see [usage.md](usage.md#ym-mode)). An action may have both.
+
+Reserved chords are not forwarded to the programs inside the panes. Defaults use alt
+(option-as-meta) and F-key chords so they don't collide with LazyVim, zsh, Claude Code or Codex.
+The actions whose usual chord takes a key those programs use (the deck, next / previous worktree,
+stacks, the stack popup, the flag, the session list) have no chord by default; set one here to
+get it back. Every key can be changed, and an empty string (`""`) turns one off. What each one
+does is in [usage.md](usage.md#keys).
 
 ```toml
 [keys]
@@ -162,7 +167,7 @@ cycle_back = "alt+["   # previous session view (wraps)
 goto_editor = "alt+1"  # jump to the editor view
 goto_agent  = "alt+2"  # jump to the agent view
 goto_term   = "alt+3"  # jump to the terminal view
-picker      = "ctrl+g" # return to the deck
+picker      = ""       # return to the deck (ctrl+space g)
 palette     = "alt+a"  # agent board: find, focus, create, restart, or remove agents
 board_new     = "ctrl+e" # in the board: new agent
 board_restart = "ctrl+r" # in the board: restart the selected agent
@@ -172,15 +177,15 @@ board_up      = "ctrl+k" # in the board: move the selection up (like ↑)
 board_down    = "ctrl+j" # in the board: move the selection down (like ↓)
 next_agent  = "f4"     # next agent in the active worktree
 prev_agent  = "f3"     # previous agent in the active worktree
-next_worktree = "ctrl+l" # next worktree in the bar, like tabs (wraps)
-prev_worktree = "ctrl+h" # previous worktree in the bar (wraps)
-toggle_stacks = "ctrl+y" # collapse or expand gh stacks in the bar
-side_panel  = "ctrl+\\" # open or close the session list on the left
+next_worktree = ""     # next worktree in the bar, like tabs (wraps; ctrl+space ])
+prev_worktree = ""     # previous worktree in the bar (wraps; ctrl+space [)
+toggle_stacks = ""     # collapse or expand gh stacks in the bar (ctrl+space S)
+side_panel  = ""       # open or close the session list on the left (ctrl+space w)
 side_by_side = "ctrl+shift+\\" # nvim and the agent next to each other (ctrl+|)
-stack_popup = "ctrl+s"  # the current gh stack's PRs, reviews and checks
+stack_popup = ""       # the current gh stack's PRs, reviews and checks (ctrl+space s)
 global_config = "alt+g" # open the home-directory workspace
 attention   = "alt+n"  # jump to the agent needing attention (cycles on repeat)
-highlight   = "ctrl+q" # flag the current worktree with a colour in the bar (toggle)
+highlight   = ""       # flag the current worktree with a colour in the bar (toggle; ctrl+space f)
 back        = "alt+b"  # return to the previous work location (toggles on repeat)
 usage       = "alt+u"  # plan usage for enabled agent providers
 help        = "f1"     # toggle the key/legend overlay (also "?" in the deck)
@@ -202,6 +207,51 @@ term_focus_right = "alt+l"
 # their own scrolling instead.
 term_scroll_up   = "shift+pgup"
 term_scroll_down = "shift+pgdown"
+```
+
+### Leader
+
+`key` enters ym mode; each other entry gives an action, by its `[keys]` name, the letter that
+runs it in ym mode. Setting one letter keeps the other defaults; `""` turns a letter off, and
+`key = ""` turns ym mode off. A letter is one character (`S` and `|` count). ym refuses to start
+when two actions share a letter, or when the leader key is also a `[keys]` chord (the board keys
+excepted: they only work inside the board). Which letters keep ym mode open is fixed: the views,
+worktrees, agents, pane focus and `n`; every other letter runs and leaves. `space` also opens the
+command palette, and pressing the leader twice sends it to the program.
+
+```toml
+[leader]
+key = "ctrl+space"
+# Keep ym mode open, so you can press them again:
+goto_editor = "1"
+goto_agent  = "2"
+goto_term   = "3"
+next_worktree = "]"
+prev_worktree = "["
+next_agent  = "."
+prev_agent  = ","
+term_focus_left  = "h" # side by side: nvim
+term_focus_down  = "j" # terminal view only
+term_focus_up    = "k" # terminal view only
+term_focus_right = "l" # side by side: the agent
+attention   = "n"
+# Run and leave ym mode:
+back        = "b"
+palette     = "a"   # the agent board
+command_palette = "p"
+stack_popup = "s"
+toggle_stacks = "S"
+highlight   = "f"   # flag the worktree
+side_panel  = "w"   # the session list
+side_by_side = "|"
+picker      = "g"   # the deck
+global_config = "~"
+usage       = "u"
+help        = "?"
+term_split_v = "v"  # these four switch to the terminal view first
+term_split_h = "-"
+term_zoom    = "z"
+term_close   = "x"
 ```
 
 ## Several Claude accounts

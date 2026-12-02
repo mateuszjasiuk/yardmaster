@@ -242,6 +242,9 @@ func (c *Controller) Remove(r repo.Repo, wt repo.Worktree, deleteBranch bool) er
 // already populated with its default when unset — the TUI can use them directly.
 func (c *Controller) Keys() config.Keys { return c.cfg.Keys }
 
+// Leader returns the [leader] config for ym mode.
+func (c *Controller) Leader() config.Leader { return c.cfg.Leader }
+
 // UsageThreshold returns the utilization percent at/above which the bar's
 // usage gauge appears (0 = always, >100 = never).
 func (c *Controller) UsageThreshold() int { return c.cfg.Usage.Threshold }

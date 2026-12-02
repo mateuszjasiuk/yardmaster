@@ -113,7 +113,7 @@ func TestCtlFeatureRefusals(t *testing.T) {
 
 func TestCtlSpawnedWorktreeJoinsTheFeature(t *testing.T) {
 	m := featureModel(t)
-	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys}}
+	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: chordKeys()}}
 	t.Cleanup(m.mgr.CloseAll)
 
 	p, ch := pending(ctl.Request{Op: ctl.OpSpawn, Repo: "r", Name: "c", Feature: "f"})
