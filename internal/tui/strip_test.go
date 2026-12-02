@@ -33,7 +33,7 @@ func stripModelKeys(t *testing.T, w int, keys ...string) Model {
 	t.Helper()
 	ctrl := &Controller{cfg: config.Config{
 		Editor: "cat", Agent: drawingAgent(t), Shell: "sh",
-		Keys:    config.Default().Keys,
+		Keys:    chordKeys(),
 		Display: config.Display{AgentStrip: true},
 	}}
 	mgr := session.NewManager()

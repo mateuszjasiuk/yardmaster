@@ -18,7 +18,7 @@ func popupModel(t *testing.T) Model {
 	t.Helper()
 	m, _ := ghStackModel(t)
 	m.width, m.height = 100, 30
-	m.keys = config.Default().Keys
+	m.keys = chordKeys()
 	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: m.keys}}
 	t.Cleanup(m.mgr.CloseAll)
 	for i := range m.active {

@@ -544,7 +544,7 @@ func TestNewSessionNamedMainOpensTheCheckout(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	m := New(&Controller{cfg: config.Config{
-		Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys,
+		Editor: "cat", Agent: "cat", Shell: "sh", Keys: chordKeys(),
 	}}, session.NewManager())
 	t.Cleanup(m.mgr.CloseAll)
 	m.groups = []Group{{
@@ -748,7 +748,7 @@ func TestCtlSpawnForgetsAgentsOfARemovedWorktree(t *testing.T) {
 
 func TestCtlSpawnNamesTheAgentFromTheList(t *testing.T) {
 	m := ctlModel(t)
-	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: config.Default().Keys, AgentNames: []string{"Abra", "Mew"}}}
+	m.ctrl = &Controller{cfg: config.Config{Editor: "cat", Agent: "cat", Shell: "sh", Keys: chordKeys(), AgentNames: []string{"Abra", "Mew"}}}
 	if _, err := m.mgr.Activate("r/b", t.TempDir(), []session.Spec{
 		{Kind: session.Agent, Title: "Abra", SessionID: "open", Argv: []string{"cat"}},
 	}, session.SameSize(80, 24)); err != nil {

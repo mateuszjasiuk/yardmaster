@@ -3,10 +3,15 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -56,6 +61,8 @@ type Config struct {
 	Repos map[string]RepoConfig `toml:"repos"`
 	// Keys configures the reserved navigation keystrokes.
 	Keys Keys `toml:"keys"`
+	// Leader configures ym mode: the leader key and one letter per action.
+	Leader Leader `toml:"leader"`
 	// Usage configures the plan usage-limit gauge.
 	Usage Usage `toml:"usage"`
 	// Plasma configures the deck's ambient plasma panel.
@@ -324,6 +331,86 @@ type Keys struct {
 	CommandPalette string `toml:"command_palette"`
 }
 
+// Leader is the `[leader]` table. Key enters ym mode; Letters maps an action's
+// `[keys]` name to the letter that runs it in ym mode. An empty Key turns ym
+// mode off, and an empty letter turns that letter off.
+type Leader struct {
+	Key     string
+	Letters map[string]string
+}
+
+// UnmarshalTOML merges the table over the defaults already in l, so a config
+// that sets one letter keeps every other default letter.
+func (l *Leader) UnmarshalTOML(data any) error {
+	table, ok := data.(map[string]any)
+	if !ok {
+		return fmt.Errorf("config `leader` must be a table")
+	}
+
+	letters := maps.Clone(l.Letters)
+	if letters == nil {
+		letters = map[string]string{}
+	}
+	for name, value := range table {
+		s, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("config `leader.%s` must be a string", name)
+		}
+		if name == "key" {
+			l.Key = s
+			continue
+		}
+		letters[name] = s
+	}
+	l.Letters = letters
+
+	return nil
+}
+
+// KeyNames returns the toml names of every `[keys]` action, in field order.
+func KeyNames() []string {
+	t := reflect.TypeFor[Keys]()
+	names := make([]string, 0, t.NumField())
+	for i := range t.NumField() {
+		names = append(names, t.Field(i).Tag.Get("toml"))
+	}
+	return names
+}
+
+// IsBoardKey reports whether the `[keys]` action name works only inside the
+// agent board, so it never clashes with keys used elsewhere.
+func IsBoardKey(name string) bool {
+	return strings.HasPrefix(name, "board_")
+}
+
+// KeyChord returns the `[keys]` chord for the action name, or "" when the name
+// is unknown or the action has no chord.
+func (k Keys) KeyChord(name string) string {
+	v := reflect.ValueOf(k)
+	t := v.Type()
+	for i := range t.NumField() {
+		if t.Field(i).Tag.Get("toml") == name {
+			return v.Field(i).String()
+		}
+	}
+	return ""
+}
+
+// DefaultLeaderLetters are the ym mode letters, by `[keys]` name.
+func DefaultLeaderLetters() map[string]string {
+	return map[string]string{
+		"goto_editor": "1", "goto_agent": "2", "goto_term": "3",
+		"next_worktree": "]", "prev_worktree": "[",
+		"next_agent": ".", "prev_agent": ",",
+		"term_focus_left": "h", "term_focus_down": "j", "term_focus_up": "k", "term_focus_right": "l",
+		"attention": "n", "back": "b", "palette": "a", "command_palette": "p",
+		"stack_popup": "s", "toggle_stacks": "S", "highlight": "f",
+		"side_panel": "w", "side_by_side": "|", "picker": "g",
+		"global_config": "~", "usage": "u", "help": "?",
+		"term_split_v": "v", "term_split_h": "-", "term_zoom": "z", "term_close": "x",
+	}
+}
+
 // Default returns a Config populated with defaults (Root left empty).
 func Default() Config {
 	shell := os.Getenv("SHELL")
@@ -346,12 +433,13 @@ func Default() Config {
 		Keys: Keys{
 			Cycle: "alt+]", CycleBack: "alt+[",
 			GotoEditor: "alt+1", GotoAgent: "alt+2", GotoTerm: "alt+3",
-			Picker:  "ctrl+g",
+			// The chords that take keys programs use (deck, worktrees, stacks,
+			// stack popup, flag, session list) are off: ym mode has a letter
+			// for each of them.
 			Palette: "alt+a", NextAgent: "f4", PrevAgent: "f3",
 			BoardNew: "ctrl+e", BoardRestart: "ctrl+r", BoardRemove: "ctrl+d", BoardDismiss: "ctrl+x",
 			BoardUp: "ctrl+k", BoardDown: "ctrl+j",
-			NextWorktree: "ctrl+l", PrevWorktree: "ctrl+h", ToggleStacks: "ctrl+y", StackPopup: "ctrl+s", SidePanel: "ctrl+\\", SideBySide: "ctrl+shift+\\",
-			Help: "f1", GlobalConfig: "alt+g", Attention: "alt+n", Highlight: "ctrl+q", Back: "alt+b",
+			SideBySide: "ctrl+shift+\\", Help: "f1", GlobalConfig: "alt+g", Attention: "alt+n", Back: "alt+b",
 			TermSplitV: "alt+v", TermSplitH: "alt+s",
 			TermZoom: "alt+z", TermClose: "alt+x",
 			TermFocusLeft: "alt+h", TermFocusDown: "alt+j",
@@ -361,7 +449,8 @@ func Default() Config {
 			TermScrollUp: "shift+pgup", TermScrollDown: "shift+pgdown",
 			Usage: "alt+u", CommandPalette: "alt+p",
 		},
-		Usage: Usage{Threshold: 50, ContextHintTokens: 150000},
+		Leader: Leader{Key: "ctrl+space", Letters: DefaultLeaderLetters()},
+		Usage:  Usage{Threshold: 50, ContextHintTokens: 150000},
 		Display: Display{
 			Icons: IconsNerd, AgentStrip: true, SideBySideDim: DimFaint, PaneBoxes: true,
 			HighlightColors: DefaultHighlightColors(),
@@ -575,6 +664,9 @@ func (c *Config) validate() error {
 	if err := c.validateClaudeAccounts(); err != nil {
 		return err
 	}
+	if err := c.validateLeader(); err != nil {
+		return err
+	}
 	if c.Usage.ContextHintTokens < 0 {
 		return fmt.Errorf("config `usage.context_hint_tokens` must be 0 (off) or more, got %d", c.Usage.ContextHintTokens)
 	}
@@ -668,6 +760,46 @@ func checkWorktreePattern(pattern string) error {
 		return fmt.Errorf("%q: %w", pattern, err)
 	}
 	return nil
+}
+
+// validateLeader refuses a ym mode that can't work: a leader key that is also
+// a `[keys]` chord, a letter for an action that doesn't exist, a letter that
+// is more than one key, or two actions on one letter.
+func (c *Config) validateLeader() error {
+	if key := c.Leader.Key; key != "" {
+		for _, name := range KeyNames() {
+			if !IsBoardKey(name) && c.Keys.KeyChord(name) == key {
+				return fmt.Errorf("config `leader.key` %q is also `keys.%s`", key, name)
+			}
+		}
+	}
+
+	owners := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(c.Leader.Letters)) {
+		letter := c.Leader.Letters[name]
+		if !slices.Contains(KeyNames(), name) || IsBoardKey(name) {
+			return fmt.Errorf("config `leader.%s` is not a ym action", name)
+		}
+		if letter == "" {
+			continue
+		}
+		if !isOneKey(letter) {
+			return fmt.Errorf("config `leader.%s` must be one key, like \"s\", got %q", name, letter)
+		}
+		if other, dup := owners[letter]; dup {
+			return fmt.Errorf("config `leader.%s` %q is also `leader.%s`", name, letter, other)
+		}
+		owners[letter] = name
+	}
+
+	return nil
+}
+
+// isOneKey reports whether s is a single printable character other than a
+// space: the keys ym mode reads as letters.
+func isOneKey(s string) bool {
+	r, size := utf8.DecodeRuneInString(s)
+	return size == len(s) && r != utf8.RuneError && unicode.IsPrint(r) && !unicode.IsSpace(r)
 }
 
 // validateClaudeAccounts resolves each account's paths and rejects typos at
