@@ -168,10 +168,11 @@ func (m Model) View() tea.View {
 	default:
 		s := m.activeSession()
 		if p, ok := m.paneOf(s); ok {
-			body = m.appendSessionFooter(m.paneFrame(m.paneScreen(p.s), p, accentStyle))
+			body = m.appendSessionFooter(m.paneFrame(m.paneScreen(p.s), p, m.paneBorder(true)))
 			cursor = m.sessionCursor()
 		}
 	}
+	body = m.withYMHint(body, m.ymHintBelow())
 	if m.sidePanelShown() {
 		body = m.withSidePanel(body)
 	}
@@ -292,6 +293,9 @@ func (m Model) renderBarLeft() string {
 			left += "   " // equidistant gap between icons
 		}
 		left += z.glyph
+	}
+	if sign := m.ymSign(); sign != "" {
+		left += "   " + sign
 	}
 	return left
 }
