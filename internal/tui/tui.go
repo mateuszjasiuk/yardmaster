@@ -5005,10 +5005,7 @@ func (m Model) handlePicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// The picker key jumps straight to the most recently activated worktree, so
 	// it toggles: session -> picker -> back to the most recent work.
 	if msg.String() == m.keys.Picker {
-		if r, w, p, ok := m.mostRecentWorktree(); ok {
-			return m.activate(r, w, p)
-		}
-		return m, nil
+		return m.togglePicker()
 	}
 	if msg.String() == "tab" {
 		return m.toggleFocus()

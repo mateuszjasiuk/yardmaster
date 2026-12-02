@@ -774,10 +774,11 @@ func (c *Config) validateLeader() error {
 		}
 	}
 
+	names := KeyNames()
 	owners := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(c.Leader.Letters)) {
 		letter := c.Leader.Letters[name]
-		if !slices.Contains(KeyNames(), name) || IsBoardKey(name) {
+		if !slices.Contains(names, name) || IsBoardKey(name) {
 			return fmt.Errorf("config `leader.%s` is not a ym action", name)
 		}
 		if letter == "" {
