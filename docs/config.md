@@ -190,6 +190,7 @@ back        = "alt+b"  # return to the previous work location (toggles on repeat
 usage       = "alt+u"  # plan usage for enabled agent providers
 help        = "f1"     # toggle the key/legend overlay (also "?" in the deck)
 command_palette = "alt+p" # fuzzy-searchable list of every action + its key
+quit        = ""       # ask to quit ym (ctrl+space q; ctrl+c on the deck still quits)
 
 # Pane keys on the terminal screen; focus left / right also moves between nvim
 # and the agent while they are side by side.
@@ -251,6 +252,7 @@ picker      = "1"   # the deck (leaves ym mode, unlike 2 3 4)
 global_config = "~"
 usage       = "u"
 help        = "?"
+quit        = "q"   # asks first, even with no busy agent
 term_split_v = "v"  # these four switch to the terminal view first
 term_split_h = "-"
 term_zoom    = "z"

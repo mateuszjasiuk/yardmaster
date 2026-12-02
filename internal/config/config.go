@@ -329,6 +329,9 @@ type Keys struct {
 	// help overlay documents by letting the user run any action without them.
 	// Distinct from Palette, which is the (legacy-named) agent board.
 	CommandPalette string `toml:"command_palette"`
+	// Quit asks to quit ym (ctrl+c on the deck still quits at once when no
+	// agent is busy). No chord by default: ym mode has a letter for it.
+	Quit string `toml:"quit"`
 }
 
 // Leader is the `[leader]` table. Key enters ym mode; Letters maps an action's
@@ -416,7 +419,7 @@ func DefaultLeaderLetters() map[string]string {
 		"attention": "n", "back": "b", "palette": "a", "command_palette": "p",
 		"stack_popup": "s", "toggle_stacks": "S", "highlight": "f",
 		"side_panel": "w", "side_by_side": "|",
-		"global_config": "~", "usage": "u", "help": "?",
+		"global_config": "~", "usage": "u", "help": "?", "quit": "q",
 		"term_split_v": "v", "term_split_h": "-", "term_zoom": "z", "term_close": "x",
 	}
 }

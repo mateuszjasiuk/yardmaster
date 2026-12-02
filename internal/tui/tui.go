@@ -4278,6 +4278,9 @@ func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == m.keys.GlobalConfig {
 		return m.activateGlobalConfig()
 	}
+	if msg.String() == m.keys.Quit {
+		return m.askQuit()
+	}
 	// A picker text input or a confirm prompt keeps these keys: ctrl+h deletes a
 	// character there.
 	if !m.confirmActive() && (m.screen != screenPicker || m.mode == modeNormal) {
@@ -5212,16 +5215,19 @@ func (m Model) beginArchive(msg archivePreflightMsg) Model {
 }
 
 // beginQuitConfirm enters the quit guard's confirm panel, warning that n busy
-// hosted agents are still running. The cursor starts on the safe "cancel" row.
+// hosted agents are still running (no count when n is 0). The cursor starts
+// on the safe "cancel" row.
 func (m Model) beginQuitConfirm(n int) Model {
 	m.mode = modeConfirmQuit
 	m.status = ""
+	var context []string
+	if n > 0 {
+		context = append(context, dimStyle.Render(fmt.Sprintf("%d busy agent(s) still running", n)))
+	}
+	context = append(context, errStyle.Render("! quitting ym will stop all hosted agents and terminals"))
 	m.confirm = confirmState{
-		title: "QUIT YM",
-		context: []string{
-			dimStyle.Render(fmt.Sprintf("%d busy agent(s) still running", n)),
-			errStyle.Render("! quitting ym will stop all hosted agents and terminals"),
-		},
+		title:   "QUIT YM",
+		context: context,
 		options: []confirmOption{
 			{label: "cancel", key: "esc"},
 			{label: "quit ym", key: "y", danger: true},

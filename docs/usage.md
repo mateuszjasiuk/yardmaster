@@ -196,7 +196,7 @@ second without a key, a box over the bottom of the pane lists the letters.
   the agent), `n` the agent that needs you.
 - **Open letters run and leave ym mode:** `b` back, `a` agent board, `p` or `space` command palette,
   `s` stack popup, `S` collapse stacks, `f` flag, `w` session list, `|` side by side, `1` deck,
-  `~` home workspace, `u` usage, `?` help; `v` / `-` split the terminal right / below, `z` zoom,
+  `~` home workspace, `u` usage, `?` help, `q` quit (asks first, even with no agent busy); `v` / `-` split the terminal right / below, `z` zoom,
   `x` close (these four switch to the terminal view first).
 - `esc` leaves. `ctrl+space` again leaves and sends `ctrl+space` to the program (nvim's completion,
   say). A letter with no action leaves, is not sent to the program, and the bar says so. A click
@@ -268,3 +268,4 @@ column. An empty first column means the action has no chord by default.
 | `alt+u` | `u` | plan usage |
 | `alt+p` | `p` or `space` | command palette |
 | `f1` | `?` | key overlay |
+| | `q` | quit ym (asks first) |

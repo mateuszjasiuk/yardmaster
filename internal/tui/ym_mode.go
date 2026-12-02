@@ -80,6 +80,7 @@ var ymActions = []ymAction{
 		m.helpOpen, m.helpOffset = true, 0
 		return m, nil
 	}},
+	{name: "quit", title: "quit ym", run: func(m Model) (tea.Model, tea.Cmd) { return m.askQuit() }},
 	{name: "term_split_v", title: "split right", scope: scopeTerminalScreen, run: func(m Model) (tea.Model, tea.Cmd) {
 		return m.onTerminal(func(m Model) (tea.Model, tea.Cmd) { return m.splitTerm(session.SplitV) })
 	}},
@@ -364,6 +365,16 @@ func (m Model) ymScroll(pages int) (tea.Model, tea.Cmd) {
 	}
 
 	return m.scrollTermPane(pages)
+}
+
+// askQuit goes to the deck and asks before quitting, also with no agent
+// busy: one letter is easy to press by mistake, and quitting stops every
+// session.
+func (m Model) askQuit() (tea.Model, tea.Cmd) {
+	m.screen = screenPicker
+	m = m.beginQuitConfirm(m.busyHostedAgents(""))
+
+	return m, nil
 }
 
 // ymOnlyOnTerminal leaves ym mode and says why the letter did nothing.
