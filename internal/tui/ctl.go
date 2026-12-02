@@ -565,8 +565,8 @@ func (m Model) enqueue(key, text string) (Model, tea.Cmd, bool) {
 }
 
 // queueWait names why key's queue has not been delivered yet, in the words
-// `ym ctl list` prints, or "" when nothing holds it (the next status poll
-// delivers it). The checks match deliverQueued's.
+// `ym ctl list` prints, or "" when nothing holds it and deliverQueued may
+// deliver it.
 func (m Model) queueWait(key string) string {
 	if m.state == nil || len(m.state.Queue(key)) == 0 {
 		return ""
@@ -617,20 +617,13 @@ func (m *Model) deliverQueued() tea.Cmd {
 			continue
 		}
 		s := ws.ActiveAgentSession()
-		if s == nil || !s.Alive() {
+		if s == nil {
 			continue
 		}
-		st, tracked := m.agentStatus[s.Pid()]
-		if !tracked || st.Status != "idle" {
-			if st.Status == "busy" {
-				delete(m.queueSent, key) // the last delivery took: ready for the next
-			}
-			continue
+		if m.agentBusy(s) {
+			delete(m.queueSent, key) // the last delivery took: ready for the next
 		}
-		if at, ok := m.queueSent[key]; ok && time.Since(at) < queueRetry {
-			continue
-		}
-		if m.hasDraft(s) {
+		if m.queueWait(key) != "" {
 			continue
 		}
 		queued := m.state.Drain(key)
