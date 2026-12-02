@@ -414,8 +414,8 @@ func formatWorktree(wt ctl.WorktreeInfo) string {
 	}
 	if wt.Queued > 0 {
 		b.WriteString(fmt.Sprintf("  queued=%d", wt.Queued))
-		if wt.Held {
-			b.WriteString("  held")
+		if wt.Wait != "" {
+			b.WriteString("  " + wt.Wait)
 		}
 	}
 	if wt.StackTotal > 0 {

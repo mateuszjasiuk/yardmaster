@@ -769,3 +769,93 @@ func TestCtlSpawnNamesTheAgentFromTheList(t *testing.T) {
 		t.Fatalf("the new agent should be Mew, got %q", got)
 	}
 }
+
+func TestCtlSendAfterAClearGoesOutOnceTheClearIsDone(t *testing.T) {
+	ws, _, m := stageModel(t)
+	active, other := ws.Agents[0], ws.Agents[1]
+	m.agentStatus = map[int]AgentStatus{active.Pid(): {Status: "idle"}, other.Pid(): {Status: "idle"}}
+	send := func(text string) ctl.Response {
+		p, ch := pending(ctl.Request{Op: ctl.OpSend, Worktree: "r/a", Text: text})
+		mm, _ := m.handleCtl(p)
+		m = mm.(Model)
+		return <-ch
+	}
+	started := func(s *session.Session) {
+		p, ch := pending(ctl.Request{Op: ctl.OpSessionStarted, AgentToken: s.Token, SessionID: "4f1c2a9e-0b7d-4e6a-9c3f-2d8b5a7e1f00"})
+		mm, _ := m.handleCtl(p)
+		m = mm.(Model)
+		if resp := <-ch; !resp.OK {
+			t.Fatalf("session-started should be accepted: %+v", resp)
+		}
+	}
+
+	if resp := send("/clear"); !strings.HasPrefix(resp.Message, "sent to") {
+		t.Fatalf("an idle agent should get /clear at once: %+v", resp)
+	}
+	resp := send("the handoff")
+	if !strings.Contains(resp.Message, "hasn't started on the last message yet") {
+		t.Fatalf("the reply should say the last message is still going out: %+v", resp)
+	}
+	it, _ := m.activeByKey("r/a")
+	if info := m.ctlInfo(it); info.Wait != "sending" || info.Held {
+		t.Fatalf("ym ctl list should say the queue waits on the last delivery: %+v", info)
+	}
+
+	started(other)
+	m.deliverQueued() // the next status poll
+	if got := len(m.state.Queue("r/a")); got != 1 {
+		t.Fatalf("another agent's clear says nothing about the active one; queue has %d", got)
+	}
+	started(active)
+	if got := len(m.state.Queue("r/a")); got != 1 {
+		t.Fatalf("claude is still inside /clear when the hook comes: nothing should be pasted yet; queue has %d", got)
+	}
+	m.deliverQueued() // the next status poll
+	if got := len(m.state.Queue("r/a")); got != 0 {
+		t.Fatalf("the clear is done: the handoff should go at once, not after %s; queue has %d", queueRetry, got)
+	}
+}
+
+func TestCtlSendAndListSayWhyTheQueueWaits(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   *AgentStatus
+		draft    bool
+		closed   bool
+		wantWait string
+		wantNote string
+	}{
+		{"the user's draft", &AgentStatus{Status: "idle"}, true, false, "held", "held: the user is typing"},
+		{"a turn", &AgentStatus{Status: "busy"}, false, false, "busy", "the agent is busy"},
+		{"a prompt", &AgentStatus{Status: "waiting", WaitingFor: "permission prompt"}, false, false, "prompt", "waits on a prompt"},
+		{"no status yet", nil, false, false, "no-status", "ym has no status for the agent yet"},
+		{"an ended agent", &AgentStatus{Status: "idle"}, false, true, "no-agent", "the worktree's agent is not running"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ws, _, m := stageModel(t)
+			s := ws.ActiveAgentSession()
+			m.agentStatus = map[int]AgentStatus{}
+			if tt.status != nil {
+				m.agentStatus[s.Pid()] = *tt.status
+			}
+			if tt.draft {
+				m.drafts[s] = draft{}
+			}
+			if tt.closed {
+				s.Close()
+			}
+
+			p, ch := pending(ctl.Request{Op: ctl.OpSend, Worktree: "r/a", Text: "a note"})
+			mm, _ := m.handleCtl(p)
+			m = mm.(Model)
+			if resp := <-ch; !strings.Contains(resp.Message, tt.wantNote) {
+				t.Fatalf("reply = %q, want it to say %q", resp.Message, tt.wantNote)
+			}
+			it, _ := m.activeByKey("r/a")
+			if info := m.ctlInfo(it); info.Wait != tt.wantWait || info.Held != tt.draft {
+				t.Fatalf("wait = %q, held = %t; want %q, %t", info.Wait, info.Held, tt.wantWait, tt.draft)
+			}
+		})
+	}
+}
