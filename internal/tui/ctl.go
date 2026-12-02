@@ -165,7 +165,8 @@ func (m Model) ctlInfo(it activeItem) ctl.WorktreeInfo {
 	info.Open, info.Agents = m.ctlAgents(key)
 	if m.state != nil {
 		info.Queued = len(m.state.Queue(key))
-		info.Held = m.queueHeld(key)
+		info.Wait = m.queueWait(key)
+		info.Held = info.Wait == "held"
 		if feature, ok := m.state.FeatureOf(key); ok {
 			info.Feature, info.Manager = feature, m.state.Features[feature].Manager == key
 		}
@@ -521,13 +522,34 @@ func (m Model) ctlSend(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	if mm.state != nil {
 		n = len(mm.state.Queue(key))
 	}
-	if mm.queueHeld(key) {
-		p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("queued for %s (%d waiting; held: the user is typing in its agent, delivered after they send or clear it)", key, n)})
+	wait := mm.queueWait(key)
+	p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("queued for %s (%d waiting; %s)", key, n, queueWaitNote(wait))})
+	if wait == "held" {
 		return mm, tea.Batch(cmd, mm.flashCmd(fmt.Sprintf("%d queued for %s, waiting for your draft", n, key)))
 	}
-	p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("queued for %s (%d waiting; delivered when the agent is idle)", key, n)})
 
 	return mm, cmd
+}
+
+// queueWaitNote says in the `ym ctl send` reply what a queue waits for, from
+// queueWait's word.
+func queueWaitNote(wait string) string {
+	switch wait {
+	case "held":
+		return "held: the user is typing in its agent, delivered after they send or clear it"
+	case "busy":
+		return "the agent is busy, delivered when its turn ends"
+	case "prompt":
+		return "the agent waits on a prompt, delivered once it is answered and the agent is idle"
+	case "sending":
+		return fmt.Sprintf("the last message went out and the agent has not started on it yet; delivered once it has, or within %s", queueRetry)
+	case "no-status":
+		return "ym has no status for the agent yet, delivered when it reports idle"
+	case "no-agent":
+		return "the worktree's agent is not running, delivered once it runs and is idle"
+	}
+
+	return "delivered when the agent is idle"
 }
 
 // enqueue files text for key's active agent, delivering it at once when the
@@ -540,6 +562,41 @@ func (m Model) enqueue(key, text string) (Model, tea.Cmd, bool) {
 	cmd := m.deliverQueued()
 	delivered := len(m.state.Queue(key)) == 0
 	return m, tea.Batch(m.writeStateCmd(), cmd), delivered
+}
+
+// queueWait names why key's queue has not been delivered yet, in the words
+// `ym ctl list` prints, or "" when nothing holds it (the next status poll
+// delivers it). The checks match deliverQueued's.
+func (m Model) queueWait(key string) string {
+	if m.state == nil || len(m.state.Queue(key)) == 0 {
+		return ""
+	}
+	ws, ok := m.mgr.Workspace(key)
+	if !ok {
+		return ""
+	}
+	s := ws.ActiveAgentSession()
+	if s == nil || !s.Alive() {
+		return "no-agent"
+	}
+
+	if m.hasDraft(s) {
+		return "held"
+	}
+	st, tracked := m.agentStatus[s.Pid()]
+	switch {
+	case !tracked:
+		return "no-status"
+	case st.Status == "waiting":
+		return "prompt"
+	case st.Status != "idle":
+		return "busy"
+	}
+	if at, ok := m.queueSent[key]; ok && time.Since(at) < queueRetry {
+		return "sending"
+	}
+
+	return ""
 }
 
 // deliverQueued hands each workspace's next queued message to its active agent
@@ -633,7 +690,8 @@ func (m Model) ctlStage(p *ctl.Pending) (tea.Model, tea.Cmd) {
 
 // ctlSessionStarted moves an agent session to the conversation id its
 // SessionStart hook reports after /clear, and saves it, so a restore resumes
-// the new conversation rather than the one before the clear.
+// the new conversation rather than the one before the clear. The agent's input
+// box is empty then and no turn runs, so its queue is freed too.
 func (m Model) ctlSessionStarted(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	id := p.Req.SessionID
 	if !validSessionID(id) {
@@ -650,16 +708,32 @@ func (m Model) ctlSessionStarted(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(fmt.Errorf("%s's agent is not a Claude session", key))
 		return m, nil
 	}
+	deliver := m.freeQueueAfterClear(key, s)
 	if s.SessionID == id {
 		p.Reply(ctl.Response{OK: true, Message: key + " keeps its session"})
-		return m, nil
+		return m, deliver
 	}
 
 	s.SessionID = id
 	save := m.saveAgents(key)
 	p.Reply(ctl.Response{OK: true, Message: key + " follows session " + id})
 
-	return m, save
+	return m, tea.Batch(save, deliver)
+}
+
+// freeQueueAfterClear drops what holds key's queue for agent s once s has
+// cleared or resumed: a /clear typed in the pane leaves a draft mark that no
+// busy turn ever removes, and a /clear ym delivered would make the next
+// message wait queueRetry for a turn that never starts. Then it delivers.
+func (m *Model) freeQueueAfterClear(key string, s *session.Session) tea.Cmd {
+	delete(m.drafts, s)
+	// The in-flight stamp belongs to the active agent; another agent's clear
+	// says nothing about it.
+	if ws, ok := m.mgr.Workspace(key); ok && ws.ActiveAgentSession() == s {
+		delete(m.queueSent, key)
+	}
+
+	return m.deliverQueued()
 }
 
 // ctlStageTarget finds the agent session a stage request is for: the one whose

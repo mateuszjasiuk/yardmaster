@@ -100,6 +100,10 @@ type WorktreeInfo struct {
 	// Held reports that the queue waits for text the user is typing in the
 	// active agent's input box.
 	Held bool `json:"held,omitempty"`
+	// Wait names why a queue waits: held (the user's draft), busy, prompt,
+	// sending (the last delivery has not started a turn yet), no-status or
+	// no-agent. Empty when nothing holds it.
+	Wait string `json:"wait,omitempty"`
 
 	// StackTotal is above zero for a branch in a gh stack: it sits at StackIndex
 	// of StackTotal, counted from the bottom. Stack (the number on GitHub) stays

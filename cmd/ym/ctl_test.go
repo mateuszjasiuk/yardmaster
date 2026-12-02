@@ -133,10 +133,10 @@ func TestFormatWorktree(t *testing.T) {
 	wt := ctl.WorktreeInfo{
 		Key: "r/a", Name: "a", Branch: "a", Open: true, Base: "main", Ahead: 2, Dirty: true, Added: 3, Deleted: 1,
 		Agents: []ctl.AgentInfo{{Provider: "claude", Label: "calm-fox", Status: "waiting", WaitingFor: "permission prompt"}},
-		Queued: 1, Subject: "Add thing",
+		Queued: 1, Wait: "prompt", Subject: "Add thing",
 	}
 	got := formatWorktree(wt)
-	want := `r/a  open  claude:calm-fox=waiting(permission prompt)  queued=1  ahead=2 behind=0 (main)  dirty(+3/-1 lines)  "Add thing"`
+	want := `r/a  open  claude:calm-fox=waiting(permission prompt)  queued=1  prompt  ahead=2 behind=0 (main)  dirty(+3/-1 lines)  "Add thing"`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

@@ -172,3 +172,32 @@ func TestCtlSendSaysTheQueueIsHeldForTheDraft(t *testing.T) {
 		t.Fatalf("ym ctl list should show the held queue: %+v", info)
 	}
 }
+
+func TestATypedClearFreesTheHeldQueue(t *testing.T) {
+	m, s := draftModel(t)
+	const key = "repo/wt"
+
+	// /clear runs without a turn, so ym never sees the agent busy after the Enter.
+	for _, r := range "/clear" {
+		m = typeKeys(t, m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = typeKeys(t, m, keyEnter)
+	m.state.Enqueue(key, "the handoff")
+	m.deliverQueued()
+	if got := len(m.state.Queue(key)); got != 1 {
+		t.Fatalf("before the clear is reported the queue should wait; queue has %d", got)
+	}
+
+	p, ch := pending(ctl.Request{Op: ctl.OpSessionStarted, AgentToken: s.Token, SessionID: "4f1c2a9e-0b7d-4e6a-9c3f-2d8b5a7e1f00"})
+	mm, _ := m.handleCtl(p)
+	m = mm.(Model)
+	if resp := <-ch; !resp.OK {
+		t.Fatalf("session-started should be accepted: %+v", resp)
+	}
+	if m.hasDraft(s) {
+		t.Fatal("after /clear the input box is empty; the draft mark should go")
+	}
+	if got := len(m.state.Queue(key)); got != 0 {
+		t.Fatalf("the clear should deliver the held message; queue has %d", got)
+	}
+}
