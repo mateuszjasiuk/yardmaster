@@ -54,13 +54,13 @@ func TestYMModeMoveKeysStayOpen(t *testing.T) {
 	m := ymModel(t)
 	m.screen = screenEditor
 
-	m = typeKeys(t, m, keyLeader, letter('2'))
+	m = typeKeys(t, m, keyLeader, letter('3'))
 	if m.screen != screenAgent || !m.ymMode {
-		t.Fatalf("2 should show the agent and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+		t.Fatalf("3 should show the agent and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
-	m = typeKeys(t, m, letter('3'))
+	m = typeKeys(t, m, letter('4'))
 	if m.screen != screenTerminal || !m.ymMode {
-		t.Fatalf("3 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+		t.Fatalf("4 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
 	m = typeKeys(t, m, keyEsc)
 	if m.ymMode {
@@ -215,13 +215,13 @@ func TestYMModeEndsOnClickAndPaste(t *testing.T) {
 func TestYMModeDeckLetters(t *testing.T) {
 	m := ymModel(t)
 
-	m = typeKeys(t, m, keyLeader, letter('g'))
+	m = typeKeys(t, m, keyLeader, letter('1'))
 	if m.screen != screenPicker || m.ymMode {
-		t.Fatalf("g should go to the deck and leave ym mode, got screen %v ym %v", m.screen, m.ymMode)
+		t.Fatalf("1 should go to the deck and leave ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
-	m = typeKeys(t, m, keyLeader, letter('2'))
+	m = typeKeys(t, m, keyLeader, letter('3'))
 	if m.screen != screenAgent {
-		t.Fatalf("2 on the deck should open the agent view, got %v", m.screen)
+		t.Fatalf("3 on the deck should open the agent view, got %v", m.screen)
 	}
 }
 

@@ -725,7 +725,7 @@ func TestDefaultLeader(t *testing.T) {
 	if d.Leader.Key != "ctrl+space" {
 		t.Fatalf("leader key = %q, want ctrl+space", d.Leader.Key)
 	}
-	for name, want := range map[string]string{"stack_popup": "s", "toggle_stacks": "S", "next_worktree": "]", "picker": "g"} {
+	for name, want := range map[string]string{"stack_popup": "s", "toggle_stacks": "S", "next_worktree": "]", "picker": "1"} {
 		if got := d.Leader.Letters[name]; got != want {
 			t.Errorf("leader.%s = %q, want %q", name, got, want)
 		}
@@ -746,7 +746,7 @@ func TestLoadLeaderMergesOverDefaults(t *testing.T) {
 	if got := cfg.Leader.Letters["help"]; got != "" {
 		t.Fatalf("help = %q, want it turned off", got)
 	}
-	if got := cfg.Leader.Letters["picker"]; got != "g" {
+	if got := cfg.Leader.Letters["picker"]; got != "1" {
 		t.Fatalf("unset letter lost its default: picker = %q", got)
 	}
 	if Default().Leader.Letters["stack_popup"] != "s" {
@@ -772,7 +772,7 @@ func TestLoadRejectsBadLeader(t *testing.T) {
 	cases := map[string]string{
 		"[leader]\nkey = \"alt+a\"":                               "keys.palette",
 		"[leader]\nkey = \"ctrl+g\"\n[keys]\npicker = \"ctrl+g\"": "keys.picker",
-		"[leader]\nstack_popup = \"g\"":                           "leader.stack_popup",
+		"[leader]\nstack_popup = \"1\"":                           "leader.stack_popup",
 		"[leader]\nstack_popup = \"ss\"":                          "leader.stack_popup",
 		"[leader]\nstack_popup = \" \"":                           "leader.stack_popup",
 		"[leader]\nstack_popp = \"o\"":                            "leader.stack_popp",

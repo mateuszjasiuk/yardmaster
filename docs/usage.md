@@ -93,7 +93,7 @@ program that exits before it draws anything leaves a red `claude exited before i
 
 - `alt+]` / `alt+[` cycle the views (nvim → agent → terminal → nvim), and `alt+1` / `alt+2` /
   `alt+3` jump straight to one.
-- `ctrl+space g` returns to the deck. From the deck, `ctrl+space g` jumps to your most recently
+- `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
   opened worktree, so it toggles between the deck and your latest work.
 - **Terminal panes:** `alt+v` / `alt+s` split right / below, `alt+z` zooms, `alt+x` closes,
   `alt+h/j/k/l` move focus. `shift+pgup` / `shift+pgdown` walk a pane's scrollback.
@@ -191,11 +191,11 @@ Every new agent gets a name no other session uses, by default a first-generation
 the program in the pane. The bar shows a cyan `YM` sign next to the view icons. After a
 second without a key, a box over the bottom of the pane lists the letters.
 
-- **Move letters keep ym mode on**, so you can press them again: `1` / `2` / `3` views, `]` / `[`
+- **Move letters keep ym mode on**, so you can press them again: `2` / `3` / `4` views, `]` / `[`
   worktrees, `.` / `,` agents, `h/j/k/l` pane focus (side by side, `h` / `l` move between nvim and
   the agent), `n` the agent that needs you.
 - **Open letters run and leave ym mode:** `b` back, `a` agent board, `p` or `space` command palette,
-  `s` stack popup, `S` collapse stacks, `f` flag, `w` session list, `|` side by side, `g` deck,
+  `s` stack popup, `S` collapse stacks, `f` flag, `w` session list, `|` side by side, `1` deck,
   `~` home workspace, `u` usage, `?` help; `v` / `-` split the terminal right / below, `z` zoom,
   `x` close (these four switch to the terminal view first).
 - `esc` leaves. `ctrl+space` again leaves and sends `ctrl+space` to the program (nvim's completion,
@@ -246,8 +246,8 @@ column. An empty first column means the action has no chord by default.
 
 | Key | ym mode | What it does |
 |---|---|---|
-| | `g` | deck (from the deck: latest worktree) |
-| `alt+1` / `alt+2` / `alt+3` | `1` / `2` / `3` | nvim / agent / terminal view |
+| | `1` | deck (from the deck: latest worktree) |
+| `alt+1` / `alt+2` / `alt+3` | `2` / `3` / `4` | nvim / agent / terminal view |
 | `alt+]` / `alt+[` | | next / previous view |
 | `ctrl+shift+\` | `\|` | nvim and the agent side by side |
 | | `w` | session list |
