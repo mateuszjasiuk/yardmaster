@@ -2132,6 +2132,7 @@ func (m Model) renderHelp(h int) string {
 		actionRow("session list on the left (toggle)", "side_panel"),
 		actionRow("nvim and the agent side by side", "side_by_side"),
 		actionRow("the stack's PRs, reviews and checks", "stack_popup"),
+		actionRow("quit ym (asks first)", "quit"),
 	)
 	if m.usageEnabled() {
 		rows = append(rows, actionRow("usage limits", "usage"))

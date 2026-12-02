@@ -94,11 +94,11 @@ func TestYMModeUnknownLetterLeavesAndIsDropped(t *testing.T) {
 	m := ymModel(t)
 	m.hintSeen = false
 
-	m = typeKeys(t, m, keyLeader, letter('q'))
+	m = typeKeys(t, m, keyLeader, letter('y'))
 	if m.ymMode {
 		t.Fatal("an unknown letter should leave ym mode")
 	}
-	if !strings.Contains(m.status, "ym mode: q does nothing") {
+	if !strings.Contains(m.status, "ym mode: y does nothing") {
 		t.Fatalf("status = %q, want the unknown letter named", m.status)
 	}
 	if m.hintSeen {
@@ -302,11 +302,11 @@ func TestStickyYMModeKeepsOnAfterOpenLetters(t *testing.T) {
 	m.leader.Sticky = true
 	before := m.stacksExpanded
 
-	m = typeKeys(t, m, keyLeader, letter('S'), letter('q'))
+	m = typeKeys(t, m, keyLeader, letter('S'), letter('y'))
 	if m.stacksExpanded == before || !m.ymMode {
 		t.Fatalf("S should toggle stacks and keep sticky ym mode, got ym %v", m.ymMode)
 	}
-	if !strings.Contains(m.status, "ym mode: q does nothing") {
+	if !strings.Contains(m.status, "ym mode: y does nothing") {
 		t.Fatalf("an unknown letter should still say so, status %q", m.status)
 	}
 	m = typeKeys(t, m, keyEsc)
@@ -339,5 +339,35 @@ func TestYMModeNotStickyDoesNotComeBack(t *testing.T) {
 	m = typeKeys(t, m, keyLeader, letter('p'), keyEsc)
 	if m.ymMode {
 		t.Fatal("without sticky, closing the palette must not turn ym mode back on")
+	}
+}
+
+func TestYMModeQAsksBeforeQuitting(t *testing.T) {
+	m := ymModel(t)
+	m.leader.Sticky = true
+
+	m = typeKeys(t, m, keyLeader, letter('q'))
+	if m.mode != modeConfirmQuit || m.screen != screenPicker || m.ymMode {
+		t.Fatalf("q should ask on the deck and step aside, got mode %v screen %v ym %v", m.mode, m.screen, m.ymMode)
+	}
+	mm, cmd := m.handleKey(keyEsc)
+	m = mm.(Model)
+	if m.mode == modeConfirmQuit || !m.ymMode {
+		t.Fatalf("esc should cancel and bring sticky ym mode back, got mode %v ym %v", m.mode, m.ymMode)
+	}
+	if cmd != nil {
+		if _, quit := cmd().(tea.QuitMsg); quit {
+			t.Fatal("esc must not quit")
+		}
+	}
+
+	// Sticky ym mode is back on, so q alone asks again.
+	m = typeKeys(t, m, letter('q'))
+	_, cmd = m.handleKey(letter('y'))
+	if cmd == nil {
+		t.Fatal("y should quit")
+	}
+	if _, quit := cmd().(tea.QuitMsg); !quit {
+		t.Fatal("y should quit")
 	}
 }
