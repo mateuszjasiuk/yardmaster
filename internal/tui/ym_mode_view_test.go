@@ -19,18 +19,15 @@ func TestYMModeShowsTheSignOnTheBar(t *testing.T) {
 	}
 }
 
-func TestYMModeColoursThePaneBorder(t *testing.T) {
+func TestYMModeKeepsThePaneBorder(t *testing.T) {
 	m := ymModel(t)
 	m.screen = screenEditor
-	// The SGR the ym colour starts with, then the box's corner.
-	cyan := strings.Split(ymBorderStyle.Render("x"), "x")[0] + "╭"
-	if strings.Contains(m.View().Content, cyan) {
-		t.Fatal("the box should not have the ym colour outside ym mode")
-	}
+	// The SGR the focus colour starts with, then the box's corner.
+	lit := strings.Split(accentStyle.Render("x"), "x")[0] + "╭"
 
 	m = typeKeys(t, m, keyLeader)
-	if !strings.Contains(m.View().Content, cyan) {
-		t.Fatal("the box border should take the ym colour in ym mode")
+	if !strings.Contains(m.View().Content, lit) {
+		t.Fatal("ym mode should leave the pane border in the focus colour; the bar's sign shows the mode")
 	}
 }
 
