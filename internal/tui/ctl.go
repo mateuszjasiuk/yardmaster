@@ -165,8 +165,8 @@ func (m Model) ctlInfo(it activeItem) ctl.WorktreeInfo {
 	info.Open, info.Agents = m.ctlAgents(key)
 	if m.state != nil {
 		info.Queued = len(m.state.Queue(key))
-		info.Wait = m.queueWait(key)
-		info.Held = info.Wait == "held"
+		wait := m.queueWait(key)
+		info.Wait, info.Held = string(wait), wait == waitDraft
 		if feature, ok := m.state.FeatureOf(key); ok {
 			info.Feature, info.Manager = feature, m.state.Features[feature].Manager == key
 		}
@@ -524,28 +524,27 @@ func (m Model) ctlSend(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	}
 	wait := mm.queueWait(key)
 	p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("queued for %s (%d waiting; %s)", key, n, queueWaitNote(wait))})
-	if wait == "held" {
+	if wait == waitDraft {
 		return mm, tea.Batch(cmd, mm.flashCmd(fmt.Sprintf("%d queued for %s, waiting for your draft", n, key)))
 	}
 
 	return mm, cmd
 }
 
-// queueWaitNote says in the `ym ctl send` reply what a queue waits for, from
-// queueWait's word.
-func queueWaitNote(wait string) string {
+// queueWaitNote says in the `ym ctl send` reply what a queue waits for.
+func queueWaitNote(wait queueWaitReason) string {
 	switch wait {
-	case "held":
+	case waitDraft:
 		return "held: the user is typing in its agent, delivered after they send or clear it"
-	case "busy":
+	case waitBusy:
 		return "the agent is busy, delivered when its turn ends"
-	case "prompt":
+	case waitPrompt:
 		return "the agent waits on a prompt, delivered once it is answered and the agent is idle"
-	case "sending":
-		return fmt.Sprintf("the last message went out and the agent has not started on it yet; delivered once it has, or within %s", queueRetry)
-	case "no-status":
+	case waitSending:
+		return fmt.Sprintf("the agent hasn't started on the last message yet; delivered once it starts, or within %s", queueRetry)
+	case waitNoStatus:
 		return "ym has no status for the agent yet, delivered when it reports idle"
-	case "no-agent":
+	case waitNoAgent:
 		return "the worktree's agent is not running, delivered once it runs and is idle"
 	}
 
@@ -564,39 +563,55 @@ func (m Model) enqueue(key, text string) (Model, tea.Cmd, bool) {
 	return m, tea.Batch(m.writeStateCmd(), cmd), delivered
 }
 
-// queueWait names why key's queue has not been delivered yet, in the words
-// `ym ctl list` prints, or "" when nothing holds it and deliverQueued may
-// deliver it.
-func (m Model) queueWait(key string) string {
+// queueWaitReason is why a queue has not been delivered yet. Its value is the
+// word `ym ctl list` prints.
+type queueWaitReason string
+
+const (
+	waitNone     queueWaitReason = ""
+	waitDraft    queueWaitReason = "held"
+	waitBusy     queueWaitReason = "busy"
+	waitPrompt   queueWaitReason = "prompt"
+	waitSending  queueWaitReason = "sending"
+	waitNoStatus queueWaitReason = "no-status"
+	waitNoAgent  queueWaitReason = "no-agent"
+)
+
+// queueWait names why key's queue has not been delivered yet, or waitNone
+// when nothing holds it and deliverQueued may deliver it.
+func (m Model) queueWait(key string) queueWaitReason {
 	if m.state == nil || len(m.state.Queue(key)) == 0 {
-		return ""
+		return waitNone
 	}
 	ws, ok := m.mgr.Workspace(key)
 	if !ok {
-		return ""
+		return waitNone
 	}
 	s := ws.ActiveAgentSession()
 	if s == nil || !s.Alive() {
-		return "no-agent"
+		return waitNoAgent
 	}
 
 	if m.hasDraft(s) {
-		return "held"
+		return waitDraft
 	}
 	st, tracked := m.agentStatus[s.Pid()]
 	switch {
 	case !tracked:
-		return "no-status"
+		return waitNoStatus
 	case st.Status == "waiting":
-		return "prompt"
+		return waitPrompt
 	case st.Status != "idle":
-		return "busy"
+		return waitBusy
 	}
-	if at, ok := m.queueSent[key]; ok && time.Since(at) < queueRetry {
-		return "sending"
+	if sentAt, sent := m.queueSent[key]; sent {
+		inFlight := time.Since(sentAt) < queueRetry
+		if inFlight {
+			return waitSending
+		}
 	}
 
-	return ""
+	return waitNone
 }
 
 // deliverQueued hands each workspace's next queued message to its active agent
@@ -623,7 +638,8 @@ func (m *Model) deliverQueued() tea.Cmd {
 		if m.agentBusy(s) {
 			delete(m.queueSent, key) // the last delivery took: ready for the next
 		}
-		if m.queueWait(key) != "" {
+		wait := m.queueWait(key)
+		if wait != waitNone {
 			continue
 		}
 		queued := m.state.Drain(key)
@@ -701,32 +717,32 @@ func (m Model) ctlSessionStarted(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(fmt.Errorf("%s's agent is not a Claude session", key))
 		return m, nil
 	}
-	deliver := m.freeQueueAfterClear(key, s)
+	m.freeQueueAfterClear(key, s)
 	if s.SessionID == id {
 		p.Reply(ctl.Response{OK: true, Message: key + " keeps its session"})
-		return m, deliver
+		return m, nil
 	}
 
 	s.SessionID = id
 	save := m.saveAgents(key)
 	p.Reply(ctl.Response{OK: true, Message: key + " follows session " + id})
 
-	return m, tea.Batch(save, deliver)
+	return m, save
 }
 
 // freeQueueAfterClear drops what holds key's queue for agent s once s has
 // cleared or resumed: a /clear typed in the pane leaves a draft mark that no
 // busy turn ever removes, and a /clear ym delivered would make the next
-// message wait queueRetry for a turn that never starts. Then it delivers.
-func (m *Model) freeQueueAfterClear(key string, s *session.Session) tea.Cmd {
+// message wait queueRetry for a turn that never starts. It does not deliver:
+// claude is still inside /clear, waiting for this hook to answer, and may not
+// keep a paste sent then. The next status poll delivers.
+func (m Model) freeQueueAfterClear(key string, s *session.Session) {
 	delete(m.drafts, s)
 	// The in-flight stamp belongs to the active agent; another agent's clear
 	// says nothing about it.
 	if ws, ok := m.mgr.Workspace(key); ok && ws.ActiveAgentSession() == s {
 		delete(m.queueSent, key)
 	}
-
-	return m.deliverQueued()
 }
 
 // ctlStageTarget finds the agent session a stage request is for: the one whose

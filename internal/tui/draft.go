@@ -89,7 +89,7 @@ func (m Model) settleDrafts() {
 // queueHeld reports whether key's queue waits because its active agent has a
 // draft.
 func (m Model) queueHeld(key string) bool {
-	return m.queueWait(key) == "held"
+	return m.queueWait(key) == waitDraft
 }
 
 // heldNote is the sign in an agent pane's top border while its queue waits

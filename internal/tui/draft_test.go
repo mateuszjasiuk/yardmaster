@@ -197,7 +197,11 @@ func TestATypedClearFreesTheHeldQueue(t *testing.T) {
 	if m.hasDraft(s) {
 		t.Fatal("after /clear the input box is empty; the draft mark should go")
 	}
+	if got := len(m.state.Queue(key)); got != 1 {
+		t.Fatalf("claude is still inside /clear when the hook comes: nothing should be pasted yet; queue has %d", got)
+	}
+	m.deliverQueued() // the next status poll
 	if got := len(m.state.Queue(key)); got != 0 {
-		t.Fatalf("the clear should deliver the held message; queue has %d", got)
+		t.Fatalf("the next poll should deliver the held message; queue has %d", got)
 	}
 }

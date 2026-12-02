@@ -31,7 +31,7 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
   `prompt` (a permission prompt or a question), `sending` (the last message went out and the
   agent has not started on it yet; the next one waits for that, or 20 s at most), `no-status`
   (ym has not seen the agent's status yet) or `no-agent`. In `--json` it is `wait`. After a
-  `/clear` that you send, the next message goes once the clear is done, so
+  `/clear` that you send, the next message goes a few seconds after the clear is done, so
   `ym ctl send x "/clear"` followed by a handoff works.
 - `list` shows a worktree's PR the way the session list does: `pr=#142`, `pr=#142 draft` or
   `pr=#142 merged`. When it shows none because ym couldn't ask GitHub, it says why:

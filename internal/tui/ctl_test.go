@@ -793,7 +793,7 @@ func TestCtlSendAfterAClearGoesOutOnceTheClearIsDone(t *testing.T) {
 		t.Fatalf("an idle agent should get /clear at once: %+v", resp)
 	}
 	resp := send("the handoff")
-	if !strings.Contains(resp.Message, "has not started on it yet") {
+	if !strings.Contains(resp.Message, "hasn't started on the last message yet") {
 		t.Fatalf("the reply should say the last message is still going out: %+v", resp)
 	}
 	it, _ := m.activeByKey("r/a")
@@ -802,10 +802,15 @@ func TestCtlSendAfterAClearGoesOutOnceTheClearIsDone(t *testing.T) {
 	}
 
 	started(other)
+	m.deliverQueued() // the next status poll
 	if got := len(m.state.Queue("r/a")); got != 1 {
 		t.Fatalf("another agent's clear says nothing about the active one; queue has %d", got)
 	}
 	started(active)
+	if got := len(m.state.Queue("r/a")); got != 1 {
+		t.Fatalf("claude is still inside /clear when the hook comes: nothing should be pasted yet; queue has %d", got)
+	}
+	m.deliverQueued() // the next status poll
 	if got := len(m.state.Queue("r/a")); got != 0 {
 		t.Fatalf("the clear is done: the handoff should go at once, not after %s; queue has %d", queueRetry, got)
 	}
@@ -816,13 +821,15 @@ func TestCtlSendAndListSayWhyTheQueueWaits(t *testing.T) {
 		name     string
 		status   *AgentStatus
 		draft    bool
+		closed   bool
 		wantWait string
 		wantNote string
 	}{
-		{"the user's draft", &AgentStatus{Status: "idle"}, true, "held", "held: the user is typing"},
-		{"a turn", &AgentStatus{Status: "busy"}, false, "busy", "the agent is busy"},
-		{"a prompt", &AgentStatus{Status: "waiting", WaitingFor: "permission prompt"}, false, "prompt", "waits on a prompt"},
-		{"no status yet", nil, false, "no-status", "ym has no status for the agent yet"},
+		{"the user's draft", &AgentStatus{Status: "idle"}, true, false, "held", "held: the user is typing"},
+		{"a turn", &AgentStatus{Status: "busy"}, false, false, "busy", "the agent is busy"},
+		{"a prompt", &AgentStatus{Status: "waiting", WaitingFor: "permission prompt"}, false, false, "prompt", "waits on a prompt"},
+		{"no status yet", nil, false, false, "no-status", "ym has no status for the agent yet"},
+		{"an ended agent", &AgentStatus{Status: "idle"}, false, true, "no-agent", "the worktree's agent is not running"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -834,6 +841,9 @@ func TestCtlSendAndListSayWhyTheQueueWaits(t *testing.T) {
 			}
 			if tt.draft {
 				m.drafts[s] = draft{}
+			}
+			if tt.closed {
+				s.Close()
 			}
 
 			p, ch := pending(ctl.Request{Op: ctl.OpSend, Worktree: "r/a", Text: "a note"})
