@@ -409,13 +409,13 @@ func (k Keys) KeyChord(name string) string {
 // DefaultLeaderLetters are the ym mode letters, by `[keys]` name.
 func DefaultLeaderLetters() map[string]string {
 	return map[string]string{
-		"goto_editor": "1", "goto_agent": "2", "goto_term": "3",
+		"picker": "1", "goto_editor": "2", "goto_agent": "3", "goto_term": "4",
 		"next_worktree": "]", "prev_worktree": "[",
 		"next_agent": ".", "prev_agent": ",",
 		"term_focus_left": "h", "term_focus_down": "j", "term_focus_up": "k", "term_focus_right": "l",
 		"attention": "n", "back": "b", "palette": "a", "command_palette": "p",
 		"stack_popup": "s", "toggle_stacks": "S", "highlight": "f",
-		"side_panel": "w", "side_by_side": "|", "picker": "g",
+		"side_panel": "w", "side_by_side": "|",
 		"global_config": "~", "usage": "u", "help": "?",
 		"term_split_v": "v", "term_split_h": "-", "term_zoom": "z", "term_close": "x",
 	}

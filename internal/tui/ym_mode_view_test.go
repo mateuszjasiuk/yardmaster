@@ -44,7 +44,7 @@ func TestYMLetterBoxBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 	m = m.showYMLetterBox(ymLetterBoxMsg{seq: m.ymSeq})
 	view := ansi.Strip(m.View().Content)
 	lines := strings.Split(view, "\n")
-	for _, want := range []string{"move", "1 editor view", "] next worktree", "open", "s stack popup", "esc leave ym mode"} {
+	for _, want := range []string{"move", "2 editor view", "] next worktree", "open", "s stack popup", "esc leave ym mode"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the hint box should list %q:\n%s", want, view)
 		}
@@ -114,7 +114,7 @@ func TestSessionFooterShowsTheLeader(t *testing.T) {
 	m.screen = screenEditor
 
 	footer := ansi.Strip(m.sessionFooter())
-	for _, want := range []string{"ctrl+space ym mode", "ctrl+space g deck"} {
+	for _, want := range []string{"ctrl+space ym mode", "ctrl+space 1 deck"} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("the footer should show %q:\n%s", want, footer)
 		}
