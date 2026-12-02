@@ -383,6 +383,16 @@ type Model struct {
 	helpOpen   bool
 	helpOffset int
 
+	// leader is the [leader] config: the key that enters ym mode and the
+	// letters it reads.
+	leader config.Leader
+	// ymMode is on from the leader key until a key leaves it. ymSeq counts
+	// the keys, so a hint tick sent before the latest key is ignored; ymHint
+	// shows the box that lists the letters.
+	ymMode bool
+	ymSeq  int
+	ymHint bool
+
 	// hintSeen records that the user has typed into a session at least once,
 	// which retires the one-line "f1 help" hint shown beneath session bodies.
 	// Reserved as a row until then (see sessionSize / sessionFooterH).
@@ -692,6 +702,7 @@ func New(ctrl *Controller, mgr *session.Manager) Model {
 		sideBySide:      saved.SideBySide,
 		hideContextSize: saved.HideContextSize,
 		keys:            ctrl.Keys(),
+		leader:          ctrl.Leader(),
 		iconMode:        ctrl.DisplayIcons(),
 		sideBySideDim:   ctrl.SideBySideDim(),
 		paneBoxes:       ctrl.PaneBoxes(),
@@ -1989,7 +2000,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseClickMsg:
-		return m.handleMouseClick(msg)
+		return m.leaveYMMode().handleMouseClick(msg)
 	case tea.MouseReleaseMsg:
 		if m.overlayOpen() {
 			return m, nil
@@ -2030,7 +2041,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		// Bubble Tea v2 delivers bracketed paste as its own message type, not a
 		// KeyPressMsg, so it needs routing of its own — see handlePaste.
-		return m.handlePaste(msg)
+		return m.leaveYMMode().handlePaste(msg)
+
+	case ymHintMsg:
+		return m.showYMHint(msg), nil
 
 	default:
 		// Route everything else (notably the cursor-blink tick from
@@ -4149,6 +4163,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenSetup {
 		return m.handleSetupKey(msg)
 	}
+	m, cmd, handled := m.handleLeader(msg)
+	if handled {
+		return m, cmd
+	}
+
+	return m.dispatchKey(msg)
+}
+
+// dispatchKey sends a key that ym mode didn't take to the overlay, the chord
+// or the screen that owns it.
+func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Help is modal and reachable from anywhere (including inside a session). Any
 	// key dismisses it. A key that is one of ym's own reserved action keys does
 	// double duty: it closes help AND performs its action, so opening help and
@@ -4370,36 +4395,6 @@ func restoredSessionIndex(sessions []*session.Session, target *session.Session, 
 		}
 	}
 	return clamp(fallback, 0, max(0, len(sessions)-1))
-}
-
-// isReservedActionKey reports whether s is one of ym's own reserved keys that
-// should still fire when it dismisses the help overlay (see handleKey). The
-// globally-reserved keys apply on every screen; keyHelp is intentionally absent
-// (dismissing help already satisfies its toggle, and re-dispatching it would
-// re-open the overlay). The usage key is only reserved on the agent screen and
-// the terminal-pane keys only on the terminal screen — elsewhere they are
-// ordinary session input, so treating them as reserved would forward the key
-// into the session beneath, exactly the leak the help swallow prevents.
-func (m Model) isReservedActionKey(s string) bool {
-	switch s {
-	case m.keys.Cycle, m.keys.CycleBack, m.keys.Picker, m.keys.Palette,
-		m.keys.Attention, m.keys.Highlight, m.keys.GlobalConfig, m.keys.NextAgent, m.keys.PrevAgent,
-		m.keys.NextWorktree, m.keys.PrevWorktree, m.keys.ToggleStacks, m.keys.SidePanel, m.keys.SideBySide, m.keys.StackPopup,
-		m.keys.CommandPalette, m.keys.GotoEditor, m.keys.GotoAgent, m.keys.GotoTerm:
-		return true
-	}
-	if s == m.keys.Usage && m.screen == screenAgent && m.usageEnabled() {
-		return true
-	}
-	if m.screen == screenTerminal {
-		switch s {
-		case m.keys.TermSplitV, m.keys.TermSplitH, m.keys.TermZoom, m.keys.TermClose,
-			m.keys.TermFocusLeft, m.keys.TermFocusDown, m.keys.TermFocusUp, m.keys.TermFocusRight,
-			m.keys.TermScrollUp, m.keys.TermScrollDown:
-			return true
-		}
-	}
-	return false
 }
 
 func (m Model) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
