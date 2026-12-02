@@ -168,7 +168,7 @@ func (m Model) View() tea.View {
 	default:
 		s := m.activeSession()
 		if p, ok := m.paneOf(s); ok {
-			body = m.appendSessionFooter(m.paneFrame(m.paneScreen(p.s), p, m.paneBorder(true)))
+			body = m.appendSessionFooter(m.paneFrame(m.paneScreen(p.s), p, accentStyle))
 			cursor = m.sessionCursor()
 		}
 	}

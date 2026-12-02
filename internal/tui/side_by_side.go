@@ -117,9 +117,13 @@ func (m Model) renderSideBySide() string {
 }
 
 // sideBySideBox is a pane's screen in its box, the border lit when the pane
-// has focus (both in the ym colour while ym mode is on).
+// has focus.
 func (m Model) sideBySideBox(p sessionPane) string {
-	return m.paneFrame(m.sideBySidePane(p), p, m.paneBorder(p.s == m.activeSession()))
+	border := barSep
+	if p.s == m.activeSession() {
+		border = accentStyle
+	}
+	return m.paneFrame(m.sideBySidePane(p), p, border)
 }
 
 // sideBySidePane is a pane's screen, dimmed when it doesn't have focus: faint

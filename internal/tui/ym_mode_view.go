@@ -10,8 +10,7 @@ import (
 var (
 	// ymSignStyle is cyan, the hue of the ym seedling on the bar: the keys go
 	// to ym, not to the program.
-	ymSignStyle   = lipgloss.NewStyle().Bold(true).Foreground(cInk).Background(cCyan)
-	ymBorderStyle = placeStyle
+	ymSignStyle = lipgloss.NewStyle().Bold(true).Foreground(cInk).Background(cCyan)
 )
 
 // ymSign is the bar's mark while ym mode is on, or "" when it is off.
@@ -21,19 +20,6 @@ func (m Model) ymSign() string {
 	}
 
 	return ymSignStyle.Render(" YM ")
-}
-
-// paneBorder is the style of a pane box's border: the ym colour on every box
-// while ym mode is on, else lit for the pane with focus.
-func (m Model) paneBorder(focused bool) lipgloss.Style {
-	switch {
-	case m.ymMode:
-		return ymBorderStyle
-	case focused:
-		return accentStyle
-	default:
-		return barSep
-	}
 }
 
 // withYMLetterBox draws the letter box over the bottom of body, above its last
