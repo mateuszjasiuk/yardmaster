@@ -34,7 +34,7 @@ func TestYMModeColoursThePaneBorder(t *testing.T) {
 	}
 }
 
-func TestYMHintBoxCoversThePaneWithoutResizingIt(t *testing.T) {
+func TestYMLetterBoxBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 	m := ymModel(t)
 	m.screen = screenEditor
 	m = typeKeys(t, m, keyLeader)
@@ -44,7 +44,7 @@ func TestYMHintBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 		t.Fatal("the hint box should wait for the tick")
 	}
 
-	m = m.showYMHint(ymHintMsg{seq: m.ymSeq})
+	m = m.showYMLetterBox(ymLetterBoxMsg{seq: m.ymSeq})
 	view := ansi.Strip(m.View().Content)
 	lines := strings.Split(view, "\n")
 	for _, want := range []string{"move", "1 editor view", "] next worktree", "open", "s stack popup", "esc leave ym mode"} {

@@ -225,25 +225,25 @@ func TestYMModeDeckLetters(t *testing.T) {
 	}
 }
 
-func TestYMHintWaitsForTheLatestKey(t *testing.T) {
+func TestYMLetterBoxWaitsForTheLatestKey(t *testing.T) {
 	m := ymModel(t)
 	m.screen = screenEditor
 
 	m = typeKeys(t, m, keyLeader)
-	first := ymHintMsg{seq: m.ymSeq}
+	first := ymLetterBoxMsg{seq: m.ymSeq}
 	m = typeKeys(t, m, letter('2'))
-	m = m.showYMHint(first)
-	if m.ymHint {
+	m = m.showYMLetterBox(first)
+	if m.ymLetterBox {
 		t.Fatal("a tick sent before the latest key must not open the hint")
 	}
-	m = m.showYMHint(ymHintMsg{seq: m.ymSeq})
-	if !m.ymHint {
+	m = m.showYMLetterBox(ymLetterBoxMsg{seq: m.ymSeq})
+	if !m.ymLetterBox {
 		t.Fatal("the tick of the latest key should open the hint")
 	}
 
 	m = typeKeys(t, m, keyEsc, keyLeader)
-	m = m.showYMHint(first)
-	if m.ymHint {
+	m = m.showYMLetterBox(first)
+	if m.ymLetterBox {
 		t.Fatal("a tick from an earlier ym mode must not open the hint")
 	}
 }
@@ -264,5 +264,35 @@ func TestReservedKeysComeFromTheActionTable(t *testing.T) {
 	}
 	if m.isReservedActionKey(m.keys.Help) {
 		t.Error("the help key only closes help")
+	}
+}
+
+func TestYMModeLeaderOverHelpOnTheBoardOnlyClosesHelp(t *testing.T) {
+	m := ymModel(t)
+	mm, _ := m.openBoard()
+	m = mm.(Model)
+	m.helpOpen = true
+
+	m, _, handled := m.handleLeader(keyLeader)
+	if !handled {
+		t.Fatal("the leader that closes help must not go on to the board")
+	}
+	if m.helpOpen || m.ymMode || !m.boardOpen {
+		t.Fatalf("the leader over help on the board should only close help, got help %v ym %v board %v", m.helpOpen, m.ymMode, m.boardOpen)
+	}
+}
+
+func TestYMModeSideBySideUpDownLeave(t *testing.T) {
+	m := ymModel(t)
+	m.sideBySide = true
+	m.width = 200
+	m.screen = screenEditor
+	if !m.sideBySideShown() {
+		t.Skip("side by side needs a wider screen in this setup")
+	}
+
+	m = typeKeys(t, m, keyLeader, letter('j'))
+	if m.ymMode || !strings.Contains(m.status, "only on the terminal view") {
+		t.Fatalf("j side by side should leave ym mode and say why, got ym %v status %q", m.ymMode, m.status)
 	}
 }

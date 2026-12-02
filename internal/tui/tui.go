@@ -387,11 +387,11 @@ type Model struct {
 	// letters it reads.
 	leader config.Leader
 	// ymMode is on from the leader key until a key leaves it. ymSeq counts
-	// the keys, so a hint tick sent before the latest key is ignored; ymHint
+	// the keys, so a letter box tick sent before the latest key is ignored; ymLetterBox
 	// shows the box that lists the letters.
-	ymMode bool
-	ymSeq  int
-	ymHint bool
+	ymMode      bool
+	ymSeq       int
+	ymLetterBox bool
 
 	// hintSeen records that the user has typed into a session at least once,
 	// which retires the one-line "f1 help" hint shown beneath session bodies.
@@ -2043,8 +2043,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// KeyPressMsg, so it needs routing of its own — see handlePaste.
 		return m.leaveYMMode().handlePaste(msg)
 
-	case ymHintMsg:
-		return m.showYMHint(msg), nil
+	case ymLetterBoxMsg:
+		return m.showYMLetterBox(msg), nil
 
 	default:
 		// Route everything else (notably the cursor-blink tick from

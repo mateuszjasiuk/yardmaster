@@ -777,6 +777,7 @@ func TestLoadRejectsBadLeader(t *testing.T) {
 		"[leader]\nstack_popup = \" \"":                           "leader.stack_popup",
 		"[leader]\nstack_popp = \"o\"":                            "leader.stack_popp",
 		"[leader]\nboard_new = \"o\"":                             "leader.board_new",
+		"[leader]\nkey = \"s\"":                                   "leader.stack_popup",
 		"[leader]\nstack_popup = 1":                               "leader.stack_popup",
 	}
 	for body, want := range cases {

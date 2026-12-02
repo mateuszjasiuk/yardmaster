@@ -766,19 +766,18 @@ func checkWorktreePattern(pattern string) error {
 // a `[keys]` chord, a letter for an action that doesn't exist, a letter that
 // is more than one key, or two actions on one letter.
 func (c *Config) validateLeader() error {
-	if key := c.Leader.Key; key != "" {
-		for _, name := range KeyNames() {
-			if !IsBoardKey(name) && c.Keys.KeyChord(name) == key {
-				return fmt.Errorf("config `leader.key` %q is also `keys.%s`", key, name)
-			}
-		}
+	key := c.Leader.Key
+	name, taken := c.Keys.chordNamed(key)
+	if key != "" && taken {
+		return fmt.Errorf("config `leader.key` %q is also `keys.%s`", key, name)
 	}
 
 	names := KeyNames()
 	owners := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(c.Leader.Letters)) {
 		letter := c.Leader.Letters[name]
-		if !slices.Contains(names, name) || IsBoardKey(name) {
+		isAction := slices.Contains(names, name) && !IsBoardKey(name)
+		if !isAction {
 			return fmt.Errorf("config `leader.%s` is not a ym action", name)
 		}
 		if letter == "" {
@@ -787,13 +786,29 @@ func (c *Config) validateLeader() error {
 		if !isOneKey(letter) {
 			return fmt.Errorf("config `leader.%s` must be one key, like \"s\", got %q", name, letter)
 		}
+		if letter == key {
+			return fmt.Errorf("config `leader.%s` %q is the leader key itself", name, letter)
+		}
 		if other, dup := owners[letter]; dup {
-			return fmt.Errorf("config `leader.%s` %q is also `leader.%s`", name, letter, other)
+			return fmt.Errorf("config `leader.%s` and `leader.%s` both use %q; set one of them to \"\" to free the letter (it may be a default)", other, name, letter)
 		}
 		owners[letter] = name
 	}
 
 	return nil
+}
+
+// chordNamed returns the `[keys]` action, other than a board key, whose chord
+// is key.
+func (k Keys) chordNamed(key string) (string, bool) {
+	for _, name := range KeyNames() {
+		chord := k.KeyChord(name)
+		if !IsBoardKey(name) && chord == key {
+			return name, true
+		}
+	}
+
+	return "", false
 }
 
 // isOneKey reports whether s is a single printable character other than a

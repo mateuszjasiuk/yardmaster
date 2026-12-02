@@ -36,17 +36,17 @@ func (m Model) paneBorder(focused bool) lipgloss.Style {
 	}
 }
 
-// withYMHint draws the letter box over the bottom of body, above its last
+// withYMLetterBox draws the letter box over the bottom of body, above its last
 // below rows (the footer and the pane's bottom border). It takes no rows of
 // its own, so the panes keep their size.
-func (m Model) withYMHint(body string, below int) string {
-	if !m.ymHint {
+func (m Model) withYMLetterBox(body string, below int) string {
+	if !m.ymLetterBox {
 		return body
 	}
 
 	lines := splitLines(body)
 	width := lipgloss.Width(body)
-	box := splitLines(m.renderYMHint(width - 4))
+	box := splitLines(m.renderYMLetterBox(width - 4))
 	top := len(lines) - below - len(box)
 	if top < 0 {
 		return body
@@ -58,10 +58,10 @@ func (m Model) withYMHint(body string, below int) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderYMHint is the box listing the ym mode letters, the ones that keep ym
+// renderYMLetterBox is the box listing the ym mode letters, the ones that keep ym
 // mode open ("move") apart from the ones that leave it ("open"), wrapped to
 // fit width.
-func (m Model) renderYMHint(width int) string {
+func (m Model) renderYMLetterBox(width int) string {
 	var move, open []string
 	for _, a := range ymActions {
 		letter := m.leader.Letters[a.name]
@@ -101,7 +101,8 @@ func wrapHints(label string, entries []string, width int) []string {
 	var rows []string
 	line := head
 	for i, e := range entries {
-		if i > 0 && lipgloss.Width(line)+2+lipgloss.Width(e) > width {
+		tooWide := lipgloss.Width(line)+2+lipgloss.Width(e) > width
+		if i > 0 && tooWide {
 			rows = append(rows, line)
 			line = indent + e
 			continue
@@ -124,10 +125,10 @@ func overlayLine(line, over string, x int) string {
 	return left + "\x1b[m" + over + "\x1b[m" + right
 }
 
-// ymHintBelow is how many of the body's last rows the letter box stays above:
+// ymLetterBoxBelow is how many of the body's last rows the letter box stays above:
 // on a session screen the footer, and the pane's bottom border when panes
 // have boxes.
-func (m Model) ymHintBelow() int {
+func (m Model) ymLetterBoxBelow() int {
 	if m.screen == screenPicker {
 		return 1
 	}

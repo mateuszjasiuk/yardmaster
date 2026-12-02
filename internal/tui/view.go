@@ -172,7 +172,7 @@ func (m Model) View() tea.View {
 			cursor = m.sessionCursor()
 		}
 	}
-	body = m.withYMHint(body, m.ymHintBelow())
+	body = m.withYMLetterBox(body, m.ymLetterBoxBelow())
 	if m.sidePanelShown() {
 		body = m.withSidePanel(body)
 	}

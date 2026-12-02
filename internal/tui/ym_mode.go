@@ -10,9 +10,9 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
-// ymHintDelay is how long ym mode waits for a letter before it shows the box
+// ymLetterBoxDelay is how long ym mode waits for a letter before it shows the box
 // that lists them.
-const ymHintDelay = time.Second
+const ymLetterBoxDelay = time.Second
 
 // actionScope is where an action's chord is ym's own key rather than input
 // for the program in the pane.
@@ -31,11 +31,11 @@ const (
 )
 
 // ymAction is one ym action, keyed by its `[keys]` name. Its chord comes from
-// `[keys]` and its letter from `[leader]`, both by that name.
+// `[keys]` and its letter from `[leader]`, both by that name. stays keeps ym
+// mode open after the letter, so it can be pressed again.
 type ymAction struct {
 	name  string
 	title string
-	// stays keeps ym mode open after the letter, so it can be pressed again.
 	stays bool
 	scope actionScope
 	run   func(Model) (tea.Model, tea.Cmd)
@@ -66,7 +66,7 @@ var ymActions = []ymAction{
 	{name: "palette", title: "agent board", run: func(m Model) (tea.Model, tea.Cmd) { return m.openBoard() }},
 	{name: "command_palette", title: "command palette", run: func(m Model) (tea.Model, tea.Cmd) { return m.openPalette() }},
 	{name: "stack_popup", title: "stack popup", run: func(m Model) (tea.Model, tea.Cmd) { return m.openGhStackPopup() }},
-	{name: "toggle_stacks", title: "collapse stacks", run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleStacks() }},
+	{name: "toggle_stacks", title: "collapse / expand stacks", run: func(m Model) (tea.Model, tea.Cmd) { return m.toggleStacks() }},
 	{name: "highlight", title: "flag worktree", run: func(m Model) (tea.Model, tea.Cmd) {
 		m.toggleHighlight()
 		return m, nil
@@ -111,20 +111,22 @@ func (m Model) leaderHint(name string) string {
 	return m.leader.Key + " " + letter
 }
 
-// ymHintMsg asks to show the letter box, unless a key came after it was sent.
-type ymHintMsg struct{ seq int }
+// ymLetterBoxMsg asks to show the letter box, unless a key came after it was sent.
+type ymLetterBoxMsg struct{ seq int }
 
 // isReservedActionKey reports whether s is one of ym's own chords that should
 // still fire when it dismisses the help overlay (see dispatchKey). The help
-// and back keys only close help (see scopeClosesHelpOnly). The usage key counts only on the agent screen and
-// the terminal-pane keys only on the terminal screen: elsewhere they are input
-// for the session, and running them would send the key to the session beneath.
+// and back keys only close help (see scopeClosesHelpOnly). The usage key
+// counts only on the agent screen and the terminal-pane keys only on the
+// terminal screen: elsewhere they are input for the session, and running them
+// would send the key to the session beneath.
 func (m Model) isReservedActionKey(s string) bool {
 	if s == "" {
 		return false
 	}
 	for _, a := range ymActions {
-		if m.keys.KeyChord(a.name) != s {
+		chord := m.keys.KeyChord(a.name)
+		if chord != s {
 			continue
 		}
 		switch a.scope {
@@ -146,8 +148,10 @@ func (m Model) isReservedActionKey(s string) bool {
 func (m Model) handleLeader(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	isLeader := m.leader.Key != "" && msg.String() == m.leader.Key
 	// The leader closes help and enters ym mode, as other reserved keys close
-	// help and run.
-	if isLeader && m.helpOpen && !m.ymMode {
+	// help and run. Where help covered a text input, a prompt or another
+	// overlay, it only closes help, as it did before ym mode.
+	closedHelp := isLeader && m.helpOpen && !m.ymMode
+	if closedHelp {
 		m.helpOpen, m.helpOffset = false, 0
 	}
 	if m.ymMode && !m.leaderAllowed() {
@@ -158,22 +162,23 @@ func (m Model) handleLeader(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	}
 	if isLeader && m.leaderAllowed() {
 		m.ymMode = true
-		return m, m.ymHintCmd(), true
+		cmd := m.ymLetterBoxCmd()
+		return m, cmd, true
 	}
 
-	return m, nil, false
+	return m, nil, closedHelp
 }
 
 // leaveYMMode turns ym mode off and hides the letter box.
 func (m Model) leaveYMMode() Model {
-	m.ymMode, m.ymHint = false, false
+	m.ymMode, m.ymLetterBox = false, false
 	m.ymSeq++
 
 	return m
 }
 
-// ymAction returns the action whose letter is key, if one has it.
-func (m Model) ymAction(key string) (ymAction, bool) {
+// actionForLetter returns the action whose letter is key, if one has it.
+func (m Model) actionForLetter(key string) (ymAction, bool) {
 	for _, a := range ymActions {
 		if letter := m.leader.Letters[a.name]; letter != "" && letter == key {
 			return a, true
@@ -183,17 +188,17 @@ func (m Model) ymAction(key string) (ymAction, bool) {
 	return ymAction{}, false
 }
 
-// ymHintCmd starts the wait for the letter box, counted from this key.
-func (m *Model) ymHintCmd() tea.Cmd {
+// ymLetterBoxCmd starts the wait for the letter box, counted from this key.
+func (m *Model) ymLetterBoxCmd() tea.Cmd {
 	m.ymSeq++
 	seq := m.ymSeq
-	return tea.Tick(ymHintDelay, func(time.Time) tea.Msg { return ymHintMsg{seq: seq} })
+	return tea.Tick(ymLetterBoxDelay, func(time.Time) tea.Msg { return ymLetterBoxMsg{seq: seq} })
 }
 
-// showYMHint opens the letter box when no key came since msg was sent.
-func (m Model) showYMHint(msg ymHintMsg) Model {
+// showYMLetterBox opens the letter box when no key came since msg was sent.
+func (m Model) showYMLetterBox(msg ymLetterBoxMsg) Model {
 	if m.ymMode && msg.seq == m.ymSeq {
-		m.ymHint = true
+		m.ymLetterBox = true
 	}
 
 	return m
@@ -230,10 +235,11 @@ func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		key = m.leader.Letters["command_palette"]
 	}
 
-	action, ok := m.ymAction(key)
+	action, ok := m.actionForLetter(key)
 	if !ok {
 		m = m.leaveYMMode()
-		return m, m.flashCmd("ym mode: " + key + " does nothing"), true
+		cmd := m.flashCmd("ym mode: " + key + " does nothing")
+		return m, cmd, true
 	}
 	if !action.stays {
 		m = m.leaveYMMode()
@@ -243,8 +249,8 @@ func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	if m.ymMode {
 		if !m.leaderAllowed() {
 			m = m.leaveYMMode()
-		} else if !m.ymHint {
-			cmd = tea.Batch(cmd, m.ymHintCmd())
+		} else if !m.ymLetterBox {
+			cmd = tea.Batch(cmd, m.ymLetterBoxCmd())
 		}
 	}
 
@@ -311,6 +317,8 @@ func (m Model) ymFocus(dir session.FocusDir) (tea.Model, tea.Cmd) {
 			return m.gotoScreen(screenEditor)
 		case dir == session.FocusRight && m.screen == screenEditor:
 			return m.gotoScreen(screenAgent)
+		case dir == session.FocusUp || dir == session.FocusDown:
+			return m.ymOnlyOnTerminal()
 		}
 		return m, nil
 	}
@@ -336,7 +344,8 @@ func (m Model) ymScroll(pages int) (tea.Model, tea.Cmd) {
 // ymOnlyOnTerminal leaves ym mode and says why the letter did nothing.
 func (m Model) ymOnlyOnTerminal() (tea.Model, tea.Cmd) {
 	m = m.leaveYMMode()
-	return m, m.flashCmd("ym mode: only on the terminal view")
+	cmd := m.flashCmd("ym mode: only on the terminal view")
+	return m, cmd
 }
 
 // onTerminal switches to the terminal view and runs a pane action there, as
@@ -353,7 +362,8 @@ func (m Model) onTerminal(run func(Model) (tea.Model, tea.Cmd)) (tea.Model, tea.
 // ymUsage opens the usage overlay, as the palette row does.
 func (m Model) ymUsage() (tea.Model, tea.Cmd) {
 	if !m.usageEnabled() {
-		return m, m.flashCmd("ym mode: usage is off")
+		cmd := m.flashCmd("ym mode: usage is off")
+		return m, cmd
 	}
 	m.usageOpen = true
 
