@@ -333,9 +333,11 @@ type Keys struct {
 
 // Leader is the `[leader]` table. Key enters ym mode; Letters maps an action's
 // `[keys]` name to the letter that runs it in ym mode. An empty Key turns ym
-// mode off, and an empty letter turns that letter off.
+// mode off, and an empty letter turns that letter off. Sticky keeps ym mode
+// on after every letter, until Esc.
 type Leader struct {
 	Key     string
+	Sticky  bool
 	Letters map[string]string
 }
 
@@ -352,6 +354,14 @@ func (l *Leader) UnmarshalTOML(data any) error {
 		letters = map[string]string{}
 	}
 	for name, value := range table {
+		if name == "sticky" {
+			sticky, ok := value.(bool)
+			if !ok {
+				return fmt.Errorf("config `leader.sticky` must be true or false")
+			}
+			l.Sticky = sticky
+			continue
+		}
 		s, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("config `leader.%s` must be a string", name)
