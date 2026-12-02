@@ -132,7 +132,7 @@ before you read it:
 |---|---|---:|---|
 | Focus | Accent blue | `#82AAFF` | Focus borders, keys, the cursor, interactive affordance, lit nvim and terminal tabs |
 | Identity | Purple | `#C792EA` | Who: session and agent names, the lit agent tab; panel headings |
-| Place | Cyan | `#89DDFF` | Where: repo names in the side panel, deck and stack view; the lit deck tab |
+| Place | Cyan | `#89DDFF` | Where: repo names in the side panel, deck and stack view; the lit deck tab; ym mode (the `YM` sign, the pane borders and the letter box: the keys go to ym) |
 | Grouping | Orange | `#F78C6C` | What belongs together: feature `⚑` and gh stack `⛁` headers, the manager `★` |
 | Status: done | Green | `#C3E88D` | Healthy, live, ahead, completed, additions |
 | Status: working | Yellow | `#FFCB6B` | Working, caution, dirty/recent/pending |

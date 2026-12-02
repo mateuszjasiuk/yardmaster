@@ -90,6 +90,27 @@ var ymActions = []ymAction{
 	{name: "term_close", title: "close pane", scope: scopeTerminalScreen, run: func(m Model) (tea.Model, tea.Cmd) { return m.onTerminal(Model.closeTermPane) }},
 }
 
+// actionHint is how to run the action name: its chord when it has one, else
+// the leader and its letter ("ctrl+space s"), else "".
+func (m Model) actionHint(name string) string {
+	if chord := m.keys.KeyChord(name); chord != "" {
+		return chord
+	}
+
+	return m.leaderHint(name)
+}
+
+// leaderHint is the leader and the action's letter ("ctrl+space s"), or ""
+// when ym mode is off or the action has no letter.
+func (m Model) leaderHint(name string) string {
+	letter := m.leader.Letters[name]
+	if m.leader.Key == "" || letter == "" {
+		return ""
+	}
+
+	return m.leader.Key + " " + letter
+}
+
 // ymHintMsg asks to show the letter box, unless a key came after it was sent.
 type ymHintMsg struct{ seq int }
 

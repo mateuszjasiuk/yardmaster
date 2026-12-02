@@ -2081,6 +2081,26 @@ func (m Model) renderHelp(h int) string {
 		return "  " + helpKeyStyle.Render(k) + helpStyle.Render(desc)
 	}
 
+	// actionRow is one action's row: its chords, its ym mode letters, then
+	// what it does.
+	actionRow := func(desc string, names ...string) string {
+		var chords, letters []string
+		for _, name := range names {
+			chords = append(chords, m.keys.KeyChord(name))
+			if m.leader.Key != "" {
+				letters = append(letters, m.leader.Letters[name])
+			}
+		}
+		chord := keyLabel(joinKeys(chords...))
+		k := padLine(chord, helpChordW)
+		if lipgloss.Width(chord) >= helpChordW {
+			k = chord + " "
+		}
+		l := padLine(joinKeys(letters...), helpLetterW)
+
+		return "  " + helpKeyStyle.Render(k) + placeStyle.Render(l) + helpStyle.Render(desc)
+	}
+
 	rows := []string{header("help", -1), ""}
 	rows = append(rows,
 		repoHdrStyle.Render("  Deck"),
@@ -2096,36 +2116,36 @@ func (m Model) renderHelp(h int) string {
 		row("ctrl+c", "quit"),
 		"",
 		repoHdrStyle.Render("  Session"),
-		row(m.keys.Cycle+" / "+m.keys.CycleBack, "cycle view (next / prev)"),
-		row(m.keys.GotoEditor+" "+m.keys.GotoAgent+" "+m.keys.GotoTerm, "go to editor / agent / term"),
-		row(m.keys.Picker, "back to the deck"),
-		row(m.keys.Back, "return to previous location"),
-		row(m.keys.GlobalConfig, "open home workspace (~)"),
-		row(m.keys.Palette, "agent board: find a session"),
-		row(m.keys.CommandPalette, "command palette (every action)"),
-	)
-	rows = append(rows,
-		row(m.keys.Attention, "jump to agent needing attention"),
-		row(m.keys.Highlight, "flag this worktree in the bar with a colour (toggle)"),
-		row(m.keys.PrevAgent+" / "+m.keys.NextAgent, "prev / next agent"),
-		row(m.keys.PrevWorktree+" / "+m.keys.NextWorktree, "prev / next worktree"),
-		row(m.keys.ToggleStacks, "collapse or expand stacks in the bar"),
-		row(m.keys.SidePanel, "session list on the left (toggle)"),
-		row(m.keys.SideBySide, "nvim and the agent side by side (toggle)"),
-		row(m.keys.StackPopup, "the stack's PRs, reviews and checks"),
+		m.helpColumnsHeader(),
+		actionRow("cycle view (next / prev)", "cycle", "cycle_back"),
+		actionRow("go to editor / agent / term", "goto_editor", "goto_agent", "goto_term"),
+		actionRow("back to the deck", "picker"),
+		actionRow("return to previous location", "back"),
+		actionRow("open home workspace (~)", "global_config"),
+		actionRow("agent board: find a session", "palette"),
+		actionRow("command palette (every action)", "command_palette"),
+		actionRow("jump to agent needing attention", "attention"),
+		actionRow("flag this worktree in the bar (toggle)", "highlight"),
+		actionRow("prev / next agent", "prev_agent", "next_agent"),
+		actionRow("prev / next worktree", "prev_worktree", "next_worktree"),
+		actionRow("collapse or expand stacks in the bar", "toggle_stacks"),
+		actionRow("session list on the left (toggle)", "side_panel"),
+		actionRow("nvim and the agent side by side", "side_by_side"),
+		actionRow("the stack's PRs, reviews and checks", "stack_popup"),
 	)
 	if m.usageEnabled() {
-		rows = append(rows, row(m.keys.Usage, "usage limits"))
+		rows = append(rows, actionRow("usage limits", "usage"))
 	}
 	rows = append(rows,
 		"",
 		repoHdrStyle.Render("  Terminal panes"),
-		row(m.keys.TermSplitV, "vertical split"),
-		row(m.keys.TermSplitH, "horizontal split"),
-		row(m.keys.TermFocusLeft+" "+m.keys.TermFocusDown+" "+m.keys.TermFocusUp+" "+m.keys.TermFocusRight, "focus left / down / up / right"),
-		row(m.keys.TermZoom, "zoom / restore pane"),
-		row(m.keys.TermClose, "close pane"),
-		row(m.keys.TermScrollUp+" "+m.keys.TermScrollDown, "scroll back / forward (wheel too)"),
+		m.helpColumnsHeader(),
+		actionRow("vertical split", "term_split_v"),
+		actionRow("horizontal split", "term_split_h"),
+		actionRow("focus left / down / up / right", "term_focus_left", "term_focus_down", "term_focus_up", "term_focus_right"),
+		actionRow("zoom / restore pane", "term_zoom"),
+		actionRow("close pane", "term_close"),
+		actionRow("scroll back / forward (wheel too)", "term_scroll_up", "term_scroll_down"),
 	)
 	rows = append(rows,
 		"",
@@ -2155,6 +2175,23 @@ func (m Model) renderHelp(h int) string {
 	visible = append(visible, body[start:end]...)
 	visible = append(visible, "", footer)
 	return renderPanel(visible, innerW, m.width, h)
+}
+
+// The widths of the help's chord and ym mode letter columns.
+const (
+	helpChordW  = 24
+	helpLetterW = 8
+)
+
+// helpColumnsHeader names the help's two key columns: the chord, and the
+// letter after the leader.
+func (m Model) helpColumnsHeader() string {
+	letters := ""
+	if m.leader.Key != "" {
+		letters = "after " + keyLabel(m.leader.Key)
+	}
+
+	return "  " + helpStyle.Render(padLine("chord", helpChordW)+letters)
 }
 
 func (m Model) navigationLegend() string {
@@ -2313,20 +2350,23 @@ func (m Model) appendSessionFooter(body string) string {
 // stays within the viewport.
 func (m Model) sessionFooter() string {
 	first := "  " + keyhint(m.keys.Help, "help")
+	if m.leader.Key != "" {
+		first += helpStyle.Render("  ·  ") + keyhint(m.leader.Key, "ym mode")
+	}
 	var hints []string
 	if m.screen == screenTerminal {
-		hints = []string{
-			keyhint(m.keys.TermSplitV+" "+m.keys.TermSplitH, "split"),
-			keyhint(m.keys.TermZoom, "zoom"),
-			keyhint(m.keys.TermScrollUp, "scroll"),
-			keyhint(m.keys.TermClose, "close")}
+		hints = actionHints(
+			[2]string{joinKeys(m.actionHint("term_split_v"), m.actionHint("term_split_h")), "split"},
+			[2]string{m.actionHint("term_zoom"), "zoom"},
+			[2]string{m.actionHint("term_scroll_up"), "scroll"},
+			[2]string{m.actionHint("term_close"), "close"})
 	} else {
-		hints = []string{
-			keyhint(m.keys.Cycle, "cycle view"),
-			keyhint(m.keys.Picker, "deck")}
+		hints = actionHints(
+			[2]string{m.actionHint("cycle"), "cycle view"},
+			[2]string{m.actionHint("picker"), "deck"})
 	}
 	if m.returnLocation != nil {
-		hints = append([]string{keyhint(m.keys.Back, "return")}, hints...)
+		hints = append(actionHints([2]string{m.actionHint("back"), "return"}), hints...)
 	}
 	sep := helpStyle.Render("  ·  ")
 	w, _ := m.sessionSize()
@@ -2537,6 +2577,31 @@ func header(label string, count int) string {
 		s += "  " + countStyle.Render(strconv.Itoa(count))
 	}
 	return s
+}
+
+// joinKeys joins the keys that are set with a space.
+func joinKeys(keys ...string) string {
+	var set []string
+	for _, k := range keys {
+		if k != "" {
+			set = append(set, k)
+		}
+	}
+
+	return strings.Join(set, " ")
+}
+
+// actionHints are the keyhints of the (key, description) pairs, leaving out
+// the ones with no key.
+func actionHints(pairs ...[2]string) []string {
+	var hints []string
+	for _, p := range pairs {
+		if p[0] != "" {
+			hints = append(hints, keyhint(p[0], p[1]))
+		}
+	}
+
+	return hints
 }
 
 func keyhint(key, desc string) string {

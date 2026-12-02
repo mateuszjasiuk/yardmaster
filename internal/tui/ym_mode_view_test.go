@@ -67,3 +67,59 @@ func TestYMHintBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 		t.Fatal("leaving ym mode should hide the hint box")
 	}
 }
+
+func TestPaletteShowsTheLeaderFormWithoutAChord(t *testing.T) {
+	m := ymModel(t)
+
+	hints := map[string]string{}
+	for _, c := range m.paletteCommands() {
+		hints[c.title] = c.hint
+	}
+	if got := hints["show the stack's PRs and reviews"]; got != "ctrl+space s" {
+		t.Errorf("the stack popup row hint = %q, want the leader form", got)
+	}
+	if got := hints["open agent board (find a session)"]; got != "alt+a" {
+		t.Errorf("the board row hint = %q, want its chord", got)
+	}
+	if got := hints["flag this worktree in the bar"]; got != "ctrl+space f" {
+		t.Errorf("the flag row hint = %q, want the leader form", got)
+	}
+
+	m.keys.StackPopup = "ctrl+s"
+	for _, c := range m.paletteCommands() {
+		if c.title == "show the stack's PRs and reviews" && c.hint != "ctrl+s" {
+			t.Errorf("a chord set in [keys] should win, got %q", c.hint)
+		}
+	}
+}
+
+func TestHelpShowsTheChordAndTheLetter(t *testing.T) {
+	m := ymModel(t)
+	help := ansi.Strip(renderAllHelp(m))
+
+	for _, want := range []string{"after ctrl+space", "alt+a", "a       agent board"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help should show %q:\n%s", want, help)
+		}
+	}
+	if !strings.Contains(help, "s       the stack's PRs") {
+		t.Errorf("an action without a chord should still show its letter:\n%s", help)
+	}
+
+	m.leader.Key = ""
+	if help := ansi.Strip(renderAllHelp(m)); strings.Contains(help, "after ctrl+space") {
+		t.Error("with ym mode off the help should not name the leader")
+	}
+}
+
+func TestSessionFooterShowsTheLeader(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+
+	footer := ansi.Strip(m.sessionFooter())
+	for _, want := range []string{"ctrl+space ym mode", "ctrl+space g deck"} {
+		if !strings.Contains(footer, want) {
+			t.Errorf("the footer should show %q:\n%s", want, footer)
+		}
+	}
+}

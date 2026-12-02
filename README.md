@@ -55,29 +55,34 @@ Every key, the key bindings, and several Claude accounts are in [docs/config.md]
 - **One worktree per task.** Opening one starts nvim, an agent and a terminal there. They keep
   running while you work elsewhere, until you stop them or quit ym.
 - **The agent strip** in the top bar lists every open worktree, coloured by its agents: yellow
-  working, green `✓` done, red `!` waiting for you. `ctrl+h` / `ctrl+l` move through it like tabs,
-  `alt+n` jumps to the agent that needs you, and `ctrl+q` flags a worktree with a colour.
+  working, green `✓` done, red `!` waiting for you. `ctrl+space ]` / `ctrl+space [` move through it like
+  tabs, `alt+n` jumps to the agent that needs you, and `ctrl+space f` flags a worktree with a colour.
+- **ym mode:** `ctrl+space` then a letter runs a ym action, so ym needs few chords of its own and
+  nvim, the shell and the agents keep theirs. Move letters (`]`, `1`, `.`) keep ym mode on for the
+  next press; after a second a box lists the letters.
 - **The agent board** (`alt+a`) searches every agent and worktree. From there you start, restart or
   remove agents.
 - **`ym ctl`** lets agents (and you) start, brief and stop other sessions from the command line.
 
 ## Main keys
 
-All keys can be changed in `[keys]`. `alt+p` searches every action and shows its key; `f1` shows
-the key overlay.
+All keys can be changed in `[keys]` and `[leader]`. `alt+p` searches every action and shows its
+key; `f1` shows the key overlay.
 
 | Key | What it does |
 |---|---|
-| `ctrl+g` | back to the deck (from the deck: your latest worktree) |
+| `ctrl+space` | ym mode: the next key is a letter for ym (`esc` leaves) |
+| `ctrl+space g` | back to the deck (from the deck: your latest worktree) |
 | `alt+1` / `alt+2` / `alt+3` | nvim / agent / terminal view |
 | `alt+]` / `alt+[` | next / previous view |
 | `ctrl+shift+\` | nvim and the agent side by side |
-| `ctrl+h` / `ctrl+l` | previous / next worktree in the bar |
+| `ctrl+space [` / `ctrl+space ]` | previous / next worktree in the bar |
 | `alt+n` | jump to the agent that needs you |
 | `alt+b` | back to where you were before the jump |
 | `alt+a` | agent board |
-| `ctrl+q` | flag the worktree with a colour |
-| `ctrl+\` | session list on the left |
+| `ctrl+space f` | flag the worktree with a colour |
+| `ctrl+space w` | session list on the left |
+| `ctrl+space s` | the gh stack's PRs, reviews and checks |
 | `alt+v` / `alt+s` | split the terminal right / below |
 | `alt+p` | command palette |
 | `f1` | key overlay |
