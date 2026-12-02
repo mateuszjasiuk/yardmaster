@@ -778,6 +778,7 @@ func TestLoadRejectsBadLeader(t *testing.T) {
 		"[leader]\nstack_popp = \"o\"":                            "leader.stack_popp",
 		"[leader]\nboard_new = \"o\"":                             "leader.board_new",
 		"[leader]\nkey = \"s\"":                                   "leader.stack_popup",
+		"[leader]\nsticky = \"yes\"":                              "leader.sticky",
 		"[leader]\nstack_popup = 1":                               "leader.stack_popup",
 	}
 	for body, want := range cases {
@@ -792,5 +793,18 @@ func TestLoadRejectsBadLeader(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: want an error naming %s, got %v", body, want, err)
 		}
+	}
+}
+
+func TestLoadLeaderSticky(t *testing.T) {
+	if Default().Leader.Sticky {
+		t.Fatal("sticky should be off by default")
+	}
+	cfg := loadTOML(t, "[leader]\nsticky = true\n")
+	if !cfg.Leader.Sticky || cfg.Leader.Letters["stack_popup"] != "s" {
+		t.Fatalf("sticky = %v, letters kept: %q", cfg.Leader.Sticky, cfg.Leader.Letters["stack_popup"])
+	}
+	if _, ok := cfg.Leader.Letters["sticky"]; ok {
+		t.Fatal("sticky is not a letter")
 	}
 }

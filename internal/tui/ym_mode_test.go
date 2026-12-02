@@ -296,3 +296,48 @@ func TestYMModeSideBySideUpDownLeave(t *testing.T) {
 		t.Fatalf("j side by side should leave ym mode and say why, got ym %v status %q", m.ymMode, m.status)
 	}
 }
+
+func TestStickyYMModeKeepsOnAfterOpenLetters(t *testing.T) {
+	m := ymModel(t)
+	m.leader.Sticky = true
+	before := m.stacksExpanded
+
+	m = typeKeys(t, m, keyLeader, letter('S'), letter('q'))
+	if m.stacksExpanded == before || !m.ymMode {
+		t.Fatalf("S should toggle stacks and keep sticky ym mode, got ym %v", m.ymMode)
+	}
+	if !strings.Contains(m.status, "ym mode: q does nothing") {
+		t.Fatalf("an unknown letter should still say so, status %q", m.status)
+	}
+	m = typeKeys(t, m, keyEsc)
+	if m.ymMode {
+		t.Fatal("esc should leave sticky ym mode")
+	}
+}
+
+func TestStickyYMModeComesBackAfterAnOverlay(t *testing.T) {
+	m := ymModel(t)
+	m.leader.Sticky = true
+
+	m = typeKeys(t, m, keyLeader, letter('p'))
+	if !m.paletteOpen || m.ymMode {
+		t.Fatalf("p should open the palette and step aside, got palette %v ym %v", m.paletteOpen, m.ymMode)
+	}
+	m = typeKeys(t, m, letter('z'))
+	if got := m.paletteInput.Value(); got != "z" || m.ymMode {
+		t.Fatalf("the palette should own the keys while open, search %q ym %v", got, m.ymMode)
+	}
+	m = typeKeys(t, m, keyEsc)
+	if m.paletteOpen || !m.ymMode {
+		t.Fatalf("closing the palette should bring sticky ym mode back, got palette %v ym %v", m.paletteOpen, m.ymMode)
+	}
+}
+
+func TestYMModeNotStickyDoesNotComeBack(t *testing.T) {
+	m := ymModel(t)
+
+	m = typeKeys(t, m, keyLeader, letter('p'), keyEsc)
+	if m.ymMode {
+		t.Fatal("without sticky, closing the palette must not turn ym mode back on")
+	}
+}

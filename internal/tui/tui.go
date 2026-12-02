@@ -392,6 +392,9 @@ type Model struct {
 	ymMode      bool
 	ymSeq       int
 	ymLetterBox bool
+	// ymResume brings sticky ym mode back once the overlay a letter opened
+	// closes.
+	ymResume bool
 
 	// hintSeen records that the user has typed into a session at least once,
 	// which retires the one-line "f1 help" hint shown beneath session bodies.
@@ -4173,8 +4176,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if handled {
 		return m, cmd
 	}
+	mm, cmd := m.dispatchKey(msg)
 
-	return m.dispatchKey(msg)
+	return mm.(Model).resumeYMMode(cmd)
 }
 
 // dispatchKey sends a key that ym mode didn't take to the overlay, the chord

@@ -155,7 +155,7 @@ func (m Model) handleLeader(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		m.helpOpen, m.helpOffset = false, 0
 	}
 	if m.ymMode && !m.leaderAllowed() {
-		m = m.leaveYMMode()
+		m = m.stepAsideYMMode()
 	}
 	if m.ymMode {
 		return m.handleYMKey(msg)
@@ -171,10 +171,31 @@ func (m Model) handleLeader(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 
 // leaveYMMode turns ym mode off and hides the letter box.
 func (m Model) leaveYMMode() Model {
-	m.ymMode, m.ymLetterBox = false, false
+	m.ymMode, m.ymLetterBox, m.ymResume = false, false, false
 	m.ymSeq++
 
 	return m
+}
+
+// stepAsideYMMode turns ym mode off for an overlay, text input or prompt
+// that needs the keys. Sticky ym mode comes back when it closes.
+func (m Model) stepAsideYMMode() Model {
+	m = m.leaveYMMode()
+	m.ymResume = m.leader.Sticky
+
+	return m
+}
+
+// resumeYMMode turns sticky ym mode back on once the keys are free again
+// after it stepped aside.
+func (m Model) resumeYMMode(cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	if !m.ymResume || m.ymMode || !m.leaderAllowed() {
+		return m, cmd
+	}
+	m.ymMode, m.ymResume = true, false
+	box := m.ymLetterBoxCmd()
+
+	return m, tea.Batch(cmd, box)
 }
 
 // actionForLetter returns the action whose letter is key, if one has it.
@@ -217,7 +238,8 @@ func (m Model) leaderAllowed() bool {
 
 // handleYMKey reads one key in ym mode. The leader again sends it to the
 // program; Esc leaves; a letter runs its action, and leaves unless the action
-// stays; any other key leaves and is dropped.
+// stays or ym mode is sticky; any other key is dropped, and leaves unless ym
+// mode is sticky.
 func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	key := ymKey(msg)
 
@@ -237,18 +259,21 @@ func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 
 	action, ok := m.actionForLetter(key)
 	if !ok {
-		m = m.leaveYMMode()
+		if !m.leader.Sticky {
+			m = m.leaveYMMode()
+		}
 		cmd := m.flashCmd("ym mode: " + key + " does nothing")
 		return m, cmd, true
 	}
-	if !action.stays {
+	stays := action.stays || m.leader.Sticky
+	if !stays {
 		m = m.leaveYMMode()
 	}
 	mm, cmd := action.run(m)
 	m = mm.(Model)
 	if m.ymMode {
 		if !m.leaderAllowed() {
-			m = m.leaveYMMode()
+			m = m.stepAsideYMMode()
 		} else if !m.ymLetterBox {
 			cmd = tea.Batch(cmd, m.ymLetterBoxCmd())
 		}
@@ -343,7 +368,9 @@ func (m Model) ymScroll(pages int) (tea.Model, tea.Cmd) {
 
 // ymOnlyOnTerminal leaves ym mode and says why the letter did nothing.
 func (m Model) ymOnlyOnTerminal() (tea.Model, tea.Cmd) {
-	m = m.leaveYMMode()
+	if !m.leader.Sticky {
+		m = m.leaveYMMode()
+	}
 	cmd := m.flashCmd("ym mode: only on the terminal view")
 	return m, cmd
 }
