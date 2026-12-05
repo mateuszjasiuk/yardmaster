@@ -796,6 +796,19 @@ func TestLoadRejectsBadLeader(t *testing.T) {
 	}
 }
 
+func TestLoadLeaderLetterBox(t *testing.T) {
+	if !Default().Leader.LetterBox {
+		t.Fatal("the letter box should be on by default")
+	}
+	cfg := loadTOML(t, "[leader]\nletter_box = false\n")
+	if cfg.Leader.LetterBox || cfg.Leader.Letters["stack_popup"] != "s" {
+		t.Fatalf("letter_box = %v, letters kept: %q", cfg.Leader.LetterBox, cfg.Leader.Letters["stack_popup"])
+	}
+	if _, ok := cfg.Leader.Letters["letter_box"]; ok {
+		t.Fatal("letter_box is not a letter")
+	}
+}
+
 func TestLoadLeaderSticky(t *testing.T) {
 	if Default().Leader.Sticky {
 		t.Fatal("sticky should be off by default")

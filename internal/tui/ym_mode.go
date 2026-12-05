@@ -210,10 +210,15 @@ func (m Model) actionForLetter(key string) (ymAction, bool) {
 	return ymAction{}, false
 }
 
-// ymLetterBoxCmd starts the wait for the letter box, counted from this key.
+// ymLetterBoxCmd starts the wait for the letter box, counted from this key,
+// or returns nil when the config turned the box off.
 func (m *Model) ymLetterBoxCmd() tea.Cmd {
 	m.ymSeq++
 	seq := m.ymSeq
+	if !m.leader.LetterBox {
+		return nil
+	}
+
 	return tea.Tick(ymLetterBoxDelay, func(time.Time) tea.Msg { return ymLetterBoxMsg{seq: seq} })
 }
 
