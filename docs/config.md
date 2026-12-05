@@ -282,4 +282,5 @@ startup that `config_dir` and every folder exist, and that no two accounts share
 
 Status polling covers every account with an open agent, and the bar's agent strip shows an extra
 account's worktrees as one block on a darker background, after the default account's. The usage
-gauge only reads the default account, so it is hidden next to agents on another one.
+gauge shows the account of the worktree in front of you, and the usage overlay lists every
+account that is signed in.

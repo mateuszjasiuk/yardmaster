@@ -5,6 +5,8 @@ package usage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,10 +159,11 @@ const (
 )
 
 // Fetch retrieves the current usage snapshot using the local Claude Code OAuth
-// credentials. It is safe to call off the UI goroutine and honors ctx
+// credentials of the account whose config folder is configDir; "" is the
+// default account. It is safe to call off the UI goroutine and honors ctx
 // timeout/cancellation.
-func Fetch(ctx context.Context) (Snapshot, error) {
-	token, err := accessToken()
+func Fetch(ctx context.Context, configDir string) (Snapshot, error) {
+	token, err := accessToken(configDir)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -359,47 +362,70 @@ func parseUsage(r io.Reader) (Snapshot, error) {
 }
 
 // credentialsJSON is the shape Claude Code writes both to the macOS Keychain
-// and to ~/.claude/.credentials.json.
+// and to .credentials.json in its config folder.
 type credentialsJSON struct {
 	ClaudeAiOauth struct {
 		AccessToken string `json:"accessToken"`
 	} `json:"claudeAiOauth"`
 }
 
-// accessToken discovers Claude Code's OAuth access token: the login Keychain on
-// darwin, otherwise the credentials file that other platforms use.
-func accessToken() (string, error) {
+// accessToken discovers Claude Code's OAuth access token for configDir: the
+// login Keychain on darwin, otherwise the credentials file that other platforms
+// use. An extra account never falls back to the default account's login.
+func accessToken(configDir string) (string, error) {
 	if runtime.GOOS == "darwin" {
-		if tok, err := keychainToken(); err == nil {
+		if tok, err := keychainToken(configDir); err == nil {
 			return tok, nil
 		}
 		// Fall through to the file: some setups store credentials on disk even
 		// on macOS.
 	}
-	return fileToken()
+	return fileToken(configDir)
 }
 
-func keychainToken() (string, error) {
+func keychainToken(configDir string) (string, error) {
 	out, err := exec.Command("security", "find-generic-password",
-		"-s", credService, "-w").Output()
+		"-s", keychainService(configDir), "-w").Output()
 	if err != nil {
 		return "", ErrNoCredentials
 	}
 	return tokenFromJSON(out)
 }
 
-func fileToken() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+// keychainService is the Keychain entry Claude Code uses for configDir. When it
+// runs with CLAUDE_CONFIG_DIR set, it appends a hash of that exact string.
+func keychainService(configDir string) string {
+	if configDir == "" {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json"))
+	if configDir == "" {
+		return credService
+	}
+	sum := sha256.Sum256([]byte(configDir))
+
+	return credService + "-" + hex.EncodeToString(sum[:4])
+}
+
+func fileToken(configDir string) (string, error) {
+	if configDir == "" {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	if configDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		configDir = filepath.Join(home, ".claude")
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, ".credentials.json"))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", ErrNoCredentials
 		}
 		return "", err
 	}
+
 	return tokenFromJSON(data)
 }
 

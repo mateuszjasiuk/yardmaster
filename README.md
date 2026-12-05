@@ -115,8 +115,9 @@ also shows branches of a `gh stack` with their position and PR. See [docs/stacks
 ## Credentials and privacy
 
 `ym` has no login of its own and keeps no copies of provider credentials. To show Claude usage
-limits, it reads Claude Code's OAuth credential from the macOS Keychain (or
-`~/.claude/.credentials.json`) and sends it only to `https://api.anthropic.com/api/oauth/usage`.
+limits, it reads Claude Code's OAuth credential of each configured Claude account from the macOS
+Keychain (or `.credentials.json` in the account's config folder, `~/.claude` by default) and sends
+it only to `https://api.anthropic.com/api/oauth/usage`.
 Codex information comes from a local `codex app-server`. There is no telemetry, and no repository
 contents, prompts or session output leave your machine through ym.
 

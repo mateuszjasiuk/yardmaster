@@ -508,17 +508,12 @@ type Model struct {
 	// held down.
 	removed map[int]int64
 
-	// Plan usage-limit gauges: one snapshot and session-window sample ring per
-	// provider. The gauges degrade silently — failures only leave that
-	// provider's snapshot to go stale, which hides its bar segment on its own.
-	usageSnap      usage.Snapshot
-	usageHave      bool
-	codexUsageSnap usage.Snapshot
-	codexUsageHave bool
-	usageOpen      bool // usage overlay visibility (agent screen only)
-	usageHist      []usageSample
-	codexUsageHist []usageSample
-	usageThreshold int // percent at/above which the bar segment shows
+	// Plan usage-limit gauges, one state per login. The gauges degrade silently
+	// — failures only leave that login's snapshot to go stale, which hides its
+	// bar segment on its own.
+	usage          map[usageLogin]usageState
+	usageOpen      bool // usage overlay visibility
+	usageThreshold int  // percent at/above which the bar segment shows
 
 	// prompt input for the board's new-agent form. Unlike the other compact
 	// inputs, this grows with a multi-line task description.
@@ -967,13 +962,37 @@ func (m Model) creatingIn(repoName string) []creatingItem {
 type usageTickMsg struct{}
 
 type usageMsg struct {
+	login usageLogin
+	snap  usage.Snapshot
+	err   error
+}
+
+// usageLogin is one sign-in with its own plan limits: a provider and, for
+// Claude, an extra account's name ("" for the default account).
+type usageLogin struct {
 	provider agent.Provider
-	snap     usage.Snapshot
-	err      error
+	account  string
+}
+
+// label is the login's heading in the usage overlay.
+func (l usageLogin) label() string {
+	if l.account == "" {
+		return providerName(l.provider)
+	}
+	return providerName(l.provider) + " · " + l.account
+}
+
+// usageState is what ym knows about one login's usage. history holds the
+// session-window samples; signedOut means the last fetch found no credentials.
+type usageState struct {
+	snap      usage.Snapshot
+	have      bool
+	history   []usageSample
+	signedOut bool
 }
 
 // usageSample is one successful poll's five-hour utilization, kept in
-// Model.usageHist so the overlay can estimate the burn rate.
+// usageState.history so the overlay can estimate the burn rate.
 type usageSample struct {
 	at   time.Time
 	util float64
@@ -1102,21 +1121,55 @@ func (m Model) scheduleStatusTick() tea.Cmd {
 	return tea.Tick(m.statusTickInterval(), func(time.Time) tea.Msg { return statusTickMsg{} })
 }
 
-// pollUsageCmds runs one plan-usage fetch per enabled provider off the UI
-// goroutine. Provider failures are independent: a missing sign-in for one does
-// not suppress the other provider's snapshot.
-func (m Model) pollUsageCmds() tea.Cmd {
-	var cmds []tea.Cmd
+// usageLogins lists every login ym polls, in overlay order: for Claude the
+// default account, then each extra one.
+func (m Model) usageLogins() []usageLogin {
+	var logins []usageLogin
 	if m.claudeEnabled() {
-		cmds = append(cmds, m.pollUsageCmd(agent.Claude))
+		logins = append(logins, usageLogin{provider: agent.Claude})
+		for _, account := range m.ctrl.ClaudeAccountNames() {
+			logins = append(logins, usageLogin{provider: agent.Claude, account: account})
+		}
 	}
 	if m.codexEnabled() {
-		cmds = append(cmds, m.pollUsageCmd(agent.Codex))
+		logins = append(logins, usageLogin{provider: agent.Codex})
+	}
+	return logins
+}
+
+// shownUsageLogins is usageLogins without the Claude accounts that have no
+// credentials and never had numbers. When that is all of them, the default one
+// stays, so the overlay still says Claude has no data.
+func (m Model) shownUsageLogins() []usageLogin {
+	all := m.usageLogins()
+	signedIn := slices.ContainsFunc(all, func(l usageLogin) bool {
+		return l.provider == agent.Claude && !m.usageMissing(l)
+	})
+
+	return slices.DeleteFunc(all, func(l usageLogin) bool {
+		fallback := !signedIn && l.account == ""
+		return m.usageMissing(l) && !fallback
+	})
+}
+
+// usageMissing reports a login with no credentials and nothing to show.
+func (m Model) usageMissing(login usageLogin) bool {
+	state := m.usage[login]
+	return state.signedOut && !state.have
+}
+
+// pollUsageCmds runs one plan-usage fetch per login off the UI goroutine.
+// Failures are independent: a missing sign-in for one login does not suppress
+// the others' snapshots.
+func (m Model) pollUsageCmds() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, login := range m.usageLogins() {
+		cmds = append(cmds, m.pollUsageCmd(login))
 	}
 	return tea.Batch(cmds...)
 }
 
-func (m Model) pollUsageCmd(provider agent.Provider) tea.Cmd {
+func (m Model) pollUsageCmd(login usageLogin) tea.Cmd {
 	ctrl := m.ctrl
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1125,7 +1178,7 @@ func (m Model) pollUsageCmd(provider agent.Provider) tea.Cmd {
 			snap usage.Snapshot
 			err  error
 		)
-		switch provider {
+		switch login.provider {
 		case agent.Codex:
 			cfg, cfgErr := ctrl.providerConfig(agent.Codex)
 			if cfgErr != nil {
@@ -1134,9 +1187,9 @@ func (m Model) pollUsageCmd(provider agent.Provider) tea.Cmd {
 				snap, err = usage.FetchCodex(ctx, cfg.Command, cfg.Args)
 			}
 		default:
-			snap, err = usage.Fetch(ctx)
+			snap, err = usage.Fetch(ctx, ctrl.ClaudeAccountDir(login.account))
 		}
-		return usageMsg{provider: provider, snap: snap, err: err}
+		return usageMsg{login: login, snap: snap, err: err}
 	}
 }
 
@@ -1145,23 +1198,15 @@ func (m Model) scheduleUsageTick() tea.Cmd {
 	return tea.Tick(usagePollInterval, func(time.Time) tea.Msg { return usageTickMsg{} })
 }
 
-// usageFresh reports whether the latest snapshot is recent enough to steer
-// the bar segment; the overlay keeps showing whatever it has regardless.
-func (m Model) usageState(provider agent.Provider) (usage.Snapshot, bool, []usageSample) {
-	if normalizedProvider(provider) == agent.Codex {
-		return m.codexUsageSnap, m.codexUsageHave, m.codexUsageHist
-	}
-	return m.usageSnap, m.usageHave, m.usageHist
+// usageFresh reports whether the login's latest snapshot is recent enough to
+// steer the bar segment; the overlay keeps showing whatever it has regardless.
+func (m Model) usageFresh(login usageLogin) bool {
+	state := m.usage[login]
+	return state.have && time.Since(state.snap.FetchedAt) <= usageStaleAfter
 }
 
-func (m Model) usageFresh(provider agent.Provider) bool {
-	snap, have, _ := m.usageState(provider)
-	return have && time.Since(snap.FetchedAt) <= usageStaleAfter
-}
-
-func (m *Model) applyUsage(provider agent.Provider, snap usage.Snapshot) {
-	provider = normalizedProvider(provider)
-	_, _, hist := m.usageState(provider)
+func (m *Model) applyUsage(login usageLogin, snap usage.Snapshot) {
+	hist := m.usage[login].history
 	if window := sessionUsageWindow(snap); window != nil {
 		hist = append(hist, usageSample{at: snap.FetchedAt, util: window.Utilization})
 	}
@@ -1169,11 +1214,22 @@ func (m *Model) applyUsage(provider agent.Provider, snap usage.Snapshot) {
 	for len(hist) > 0 && hist[0].at.Before(cutoff) {
 		hist = hist[1:]
 	}
-	if provider == agent.Codex {
-		m.codexUsageSnap, m.codexUsageHave, m.codexUsageHist = snap, true, hist
-		return
+	m.setUsage(login, usageState{snap: snap, have: true, history: hist})
+}
+
+// markSignedOut records that the login has no credentials, keeping any numbers
+// it already had.
+func (m *Model) markSignedOut(login usageLogin) {
+	state := m.usage[login]
+	state.signedOut = true
+	m.setUsage(login, state)
+}
+
+func (m *Model) setUsage(login usageLogin, state usageState) {
+	if m.usage == nil {
+		m.usage = map[usageLogin]usageState{}
 	}
-	m.usageSnap, m.usageHave, m.usageHist = snap, true, hist
+	m.usage[login] = state
 }
 
 func sessionUsageWindow(snap usage.Snapshot) *usage.Window {
@@ -1989,17 +2045,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.pollUsageCmds(), m.scheduleUsageTick())
 
 	case usageMsg:
-		// Not signed into Claude Code: the feature simply doesn't exist here.
-		// Stop polling — no retries, no error, nothing to show.
+		// Not signed in on this login: nothing to show, and no error.
 		if errors.Is(msg.err, usage.ErrNoCredentials) {
+			m.markSignedOut(msg.login)
 			return m, nil
 		}
 		if msg.err != nil {
-			// Degrade silently: this provider's snapshot goes stale and its bar
-			// segment hides on its own. The shared timer continues polling both.
+			// Degrade silently: this login's snapshot goes stale and its bar
+			// segment hides on its own. The shared timer continues polling.
 			return m, nil
 		}
-		m.applyUsage(msg.provider, msg.snap)
+		m.applyUsage(msg.login, msg.snap)
 		return m, nil
 
 	case tea.MouseClickMsg:
