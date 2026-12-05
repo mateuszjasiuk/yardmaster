@@ -983,12 +983,12 @@ func (l usageLogin) label() string {
 }
 
 // usageState is what ym knows about one login's usage. history holds the
-// session-window samples; signedOut means the last fetch found no credentials.
+// session-window samples; err is why the last fetch failed, nil if it worked.
 type usageState struct {
-	snap      usage.Snapshot
-	have      bool
-	history   []usageSample
-	signedOut bool
+	snap    usage.Snapshot
+	have    bool
+	history []usageSample
+	err     error
 }
 
 // usageSample is one successful poll's five-hour utilization, kept in
@@ -1155,7 +1155,7 @@ func (m Model) shownUsageLogins() []usageLogin {
 // usageMissing reports a login with no credentials and nothing to show.
 func (m Model) usageMissing(login usageLogin) bool {
 	state := m.usage[login]
-	return state.signedOut && !state.have
+	return errors.Is(state.err, usage.ErrNoCredentials) && !state.have
 }
 
 // pollUsageCmds runs one plan-usage fetch per login off the UI goroutine.
@@ -1217,11 +1217,11 @@ func (m *Model) applyUsage(login usageLogin, snap usage.Snapshot) {
 	m.setUsage(login, usageState{snap: snap, have: true, history: hist})
 }
 
-// markSignedOut records that the login has no credentials, keeping any numbers
-// it already had.
-func (m *Model) markSignedOut(login usageLogin) {
+// failUsage records why the login's fetch failed, keeping any numbers it
+// already had.
+func (m *Model) failUsage(login usageLogin, err error) {
 	state := m.usage[login]
-	state.signedOut = true
+	state.err = err
 	m.setUsage(login, state)
 }
 
@@ -2045,14 +2045,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.pollUsageCmds(), m.scheduleUsageTick())
 
 	case usageMsg:
-		// Not signed in on this login: nothing to show, and no error.
-		if errors.Is(msg.err, usage.ErrNoCredentials) {
-			m.markSignedOut(msg.login)
-			return m, nil
-		}
+		// A failure never interrupts: the bar segment hides once the snapshot
+		// goes stale, the overlay says why, and the shared timer keeps polling.
 		if msg.err != nil {
-			// Degrade silently: this login's snapshot goes stale and its bar
-			// segment hides on its own. The shared timer continues polling.
+			m.failUsage(msg.login, msg.err)
 			return m, nil
 		}
 		m.applyUsage(msg.login, msg.snap)

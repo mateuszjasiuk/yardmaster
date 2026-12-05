@@ -3,7 +3,9 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -847,33 +849,42 @@ func TestUsageOverlayListsEveryAccount(t *testing.T) {
 
 	// A default account with no login is left out when another one has numbers.
 	m.usage = map[usageLogin]usageState{privateLogin: m.usage[privateLogin]}
-	m.markSignedOut(claudeLogin)
+	m.failUsage(claudeLogin, usage.ErrNoCredentials)
 	if got := m.shownUsageLogins(); !slices.Equal(got, []usageLogin{privateLogin}) {
 		t.Errorf("shown logins = %v, want only private", got)
 	}
 
 	// A login that signs out keeps the numbers it had.
-	m.markSignedOut(privateLogin)
+	m.failUsage(privateLogin, usage.ErrNoCredentials)
 	if out := overlay(); !strings.Contains(out, "91%") {
 		t.Errorf("overlay should keep the last numbers:\n%s", out)
 	}
 
 	// With no login anywhere, Claude is still listed once, without data.
 	m.usage = nil
-	m.markSignedOut(claudeLogin)
-	m.markSignedOut(privateLogin)
+	m.failUsage(claudeLogin, usage.ErrNoCredentials)
+	m.failUsage(privateLogin, usage.ErrNoCredentials)
 	if got := m.shownUsageLogins(); !slices.Equal(got, []usageLogin{claudeLogin}) {
 		t.Errorf("shown logins = %v, want only the default", got)
 	}
 }
 
-// TestUsagePollReadsEachAccountsFolder: each login is fetched with its own
-// credentials. Neither folder has any, so nothing reaches the network.
+// TestUsagePollReadsEachAccountsFolder: only the default account has a login,
+// so polling the private one finds none instead of borrowing it. Nothing
+// reaches the network unless that breaks.
 func TestUsagePollReadsEachAccountsFolder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if runtime.GOOS == "darwin" {
 		t.Skip("would read the real login Keychain")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	creds := []byte(`{"claudeAiOauth": {"accessToken": "sk-fake-default"}}`)
+	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), creds, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	m := privateUsageModel()
 	m.ctrl.cfg.ClaudeAccounts["private"] = config.ClaudeAccount{ConfigDir: t.TempDir()}
@@ -882,11 +893,47 @@ func TestUsagePollReadsEachAccountsFolder(t *testing.T) {
 	if got := m.usageLogins(); !slices.Equal(got, want) {
 		t.Fatalf("logins = %v, want %v", got, want)
 	}
-	for _, login := range want {
-		msg := m.pollUsageCmd(login)().(usageMsg)
-		if msg.login != login || !errors.Is(msg.err, usage.ErrNoCredentials) {
-			t.Errorf("poll %v = %+v, want ErrNoCredentials", login, msg)
+	msg := m.pollUsageCmd(privateLogin)().(usageMsg)
+	if msg.login != privateLogin || !errors.Is(msg.err, usage.ErrNoCredentials) {
+		t.Errorf("poll = %+v, want ErrNoCredentials", msg)
+	}
+}
+
+func TestUsageOverlaySaysWhyNumbersAreOld(t *testing.T) {
+	m := usageModel(68, 40)
+	overlay := func() string {
+		return renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
+	}
+	fail := func(err error) {
+		mm, _ := m.Update(usageMsg{login: claudeLogin, err: err})
+		m = mm.(Model)
+	}
+
+	// One failure right after a good fetch says nothing.
+	fail(usage.ErrUnauthorized)
+	if out := overlay(); strings.Contains(out, "updated") || strings.Contains(out, "expired") {
+		t.Errorf("fresh numbers need no warning:\n%s", out)
+	}
+
+	state := m.usage[claudeLogin]
+	state.snap.FetchedAt = time.Now().Add(-3 * time.Hour)
+	m.usage[claudeLogin] = state
+	for err, want := range map[error]string{
+		usage.ErrUnauthorized:  "sign-in expired: run Claude on this account",
+		usage.ErrNoCredentials: "signed out",
+		errors.New("no route"): "last fetch failed",
+	} {
+		fail(err)
+		if out := overlay(); !strings.Contains(out, "68%") || !strings.Contains(out, "updated 3h") || !strings.Contains(out, want) {
+			t.Errorf("stale overlay after %v should say %q:\n%s", err, want, out)
 		}
+	}
+
+	// With no numbers at all the reason is still given.
+	m.usage = nil
+	fail(usage.ErrUnauthorized)
+	if out := overlay(); !strings.Contains(out, "no usage data") || !strings.Contains(out, "sign-in expired") {
+		t.Errorf("overlay should explain the missing data:\n%s", out)
 	}
 }
 

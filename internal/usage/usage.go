@@ -21,9 +21,13 @@ import (
 )
 
 // ErrNoCredentials means Claude Code's OAuth credentials could not be found.
-// Callers treat this as "the user isn't signed into Claude Code" and hide the
-// feature rather than surfacing an error.
+// Callers treat this as "this account isn't signed into Claude Code": nothing to
+// show, rather than a failure.
 var ErrNoCredentials = errors.New("usage: no Claude Code credentials found")
+
+// ErrUnauthorized means the endpoint refused the stored token, which happens
+// when Claude Code hasn't run on that account for a while to renew it.
+var ErrUnauthorized = errors.New("usage: Claude Code sign-in expired")
 
 // Window is one usage-limit window.
 type Window struct {
@@ -181,6 +185,9 @@ func Fetch(ctx context.Context, configDir string) (Snapshot, error) {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		return Snapshot{}, ErrUnauthorized
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Snapshot{}, fmt.Errorf("usage: endpoint returned %s", resp.Status)
 	}

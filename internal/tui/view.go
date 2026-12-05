@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -1083,6 +1084,7 @@ func (m Model) renderUsage(h int) string {
 		state := m.usage[login]
 		if !state.have {
 			rows = append(rows, dimStyle.Render("  no usage data"))
+			rows = append(rows, usageProblemRows(state)...)
 			continue
 		}
 		windowRows := usageWindowRows(state.snap)
@@ -1092,9 +1094,35 @@ func (m Model) renderUsage(h int) string {
 		}
 		rows = append(rows, windowRows...)
 		rows = append(rows, usageBurnRows(state.snap, state.history)...)
+		rows = append(rows, usageProblemRows(state)...)
 	}
 	rows = append(rows, "", "  "+keyhint("esc", "close"))
 	return renderPanel(rows, innerW, m.width, h)
+}
+
+// usageProblemRows says how old a stale snapshot is and why fetching fails.
+// A failure right after a good fetch stays quiet while the numbers are fresh.
+func usageProblemRows(state usageState) []string {
+	stale := state.have && time.Since(state.snap.FetchedAt) > usageStaleAfter
+	if state.have && !stale {
+		return nil
+	}
+
+	var rows []string
+	if stale {
+		rows = append(rows, dimStyle.Render("  updated "+humanDur(time.Since(state.snap.FetchedAt))+" ago"))
+	}
+	switch {
+	case state.err == nil, errors.Is(state.err, usage.ErrNoCredentials) && !state.have:
+	case errors.Is(state.err, usage.ErrNoCredentials):
+		rows = append(rows, dimStyle.Render("  signed out"))
+	case errors.Is(state.err, usage.ErrUnauthorized):
+		rows = append(rows, dimStyle.Render("  sign-in expired: run Claude on this account"))
+	default:
+		rows = append(rows, dimStyle.Render("  last fetch failed"))
+	}
+
+	return rows
 }
 
 // usageWindowRows renders a gauge line (and an indented reset line) per
