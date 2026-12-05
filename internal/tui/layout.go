@@ -100,10 +100,11 @@ func (m Model) focusPane(s *session.Session) Model {
 }
 
 // sessionCursor places the focused session's cursor on screen, or returns nil
-// when it hides its cursor.
+// when it hides its cursor or ym mode is on (the keys go to ym, so there is
+// nothing to type at).
 func (m Model) sessionCursor() *tea.Cursor {
 	p, ok := m.paneOf(m.activeSession())
-	if !ok {
+	if !ok || m.ymMode {
 		return nil
 	}
 	cx, cy, visible := p.s.Cursor()

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -28,6 +29,32 @@ func TestYMModeKeepsThePaneBorder(t *testing.T) {
 	m = typeKeys(t, m, keyLeader)
 	if !strings.Contains(m.View().Content, lit) {
 		t.Fatal("ym mode should leave the pane border in the focus colour; the bar's sign shows the mode")
+	}
+}
+
+func TestYMModeSignsTheFocusedPaneAndHidesItsCursor(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+	if m.View().Cursor == nil {
+		t.Fatal("outside ym mode the pane should show its cursor")
+	}
+	if strings.Contains(ansi.Strip(m.View().Content), "╰─ YM ─") {
+		t.Fatal("outside ym mode the pane's bottom border should have no sign")
+	}
+
+	m = typeKeys(t, m, keyLeader)
+	if m.View().Cursor != nil {
+		t.Fatal("in ym mode the pane should hide its cursor")
+	}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "╰─ YM ─") {
+		t.Fatalf("in ym mode the pane's bottom border should show the YM sign:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	_, h := m.sessionSize()
+	top, bottom := lines[m.barHeight()], lines[m.barHeight()+h-1]
+	if lipgloss.Width(bottom) != lipgloss.Width(top) {
+		t.Fatalf("the signed bottom border should be as wide as the top one:\n%s\n%s", top, bottom)
 	}
 }
 
