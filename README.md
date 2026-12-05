@@ -71,7 +71,7 @@ key; `f1` shows the key overlay.
 
 | Key | What it does |
 |---|---|
-| `ctrl+space` | ym mode: the next key is a letter for ym (`esc` leaves) |
+| `ctrl+space` | ym mode: the next key is a letter for ym (`i` leaves) |
 | `ctrl+space 1` | back to the deck (from the deck: your latest worktree) |
 | `alt+1` / `alt+2` / `alt+3` | nvim / agent / terminal view |
 | `alt+]` / `alt+[` | next / previous view |

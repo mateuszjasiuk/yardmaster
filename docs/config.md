@@ -218,16 +218,18 @@ runs it in ym mode. Setting one letter keeps the other defaults; `""` turns a le
 when two actions share a letter, or when the leader key is also a `[keys]` chord (the board keys
 excepted: they only work inside the board). Which letters keep ym mode open is fixed: the views,
 worktrees, agents, pane focus and `n`; every other letter runs and leaves. `sticky = true` keeps
-ym mode on after every letter, until `esc`: a letter that opens an overlay (the palette, the board,
+ym mode on after every letter, until `i`: a letter that opens an overlay (the palette, the board,
 help, a popup) hands it the keys, and ym mode comes back when it closes. `space` also opens the
-command palette, and pressing the leader twice sends it to the program. `letter_box = false`
+command palette, and pressing the leader twice sends it to the program. `type_in_pane` is the
+letter that leaves ym mode; `esc` only points to it, and leaves only when it is `""`. `letter_box = false`
 stops the box of letters that opens after a second in ym mode.
 
 ```toml
 [leader]
 key = "ctrl+space"
-sticky = false # true: every letter keeps ym mode on, until esc
+sticky = false # true: every letter keeps ym mode on, until i
 letter_box = true # false: no box of letters after a second in ym mode
+type_in_pane = "i" # leave ym mode and type in the pane
 # Keep ym mode open, so you can press them again:
 goto_editor = "2"
 goto_agent  = "3"

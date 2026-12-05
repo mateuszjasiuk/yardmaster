@@ -44,7 +44,7 @@ func TestYMActionsCoverEveryKey(t *testing.T) {
 		}
 	}
 	for name := range config.DefaultLeaderLetters() {
-		if !slices.Contains(names, name) {
+		if name != config.TypeInPane && !slices.Contains(names, name) {
 			t.Errorf("default letter for %s has no ym action", name)
 		}
 	}
@@ -62,9 +62,25 @@ func TestYMModeMoveKeysStayOpen(t *testing.T) {
 	if m.screen != screenTerminal || !m.ymMode {
 		t.Fatalf("4 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
+	m = typeKeys(t, m, letter('i'))
+	if m.ymMode {
+		t.Fatal("i should leave ym mode")
+	}
+}
+
+func TestYMModeEscPointsToTheTypeLetter(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+
+	m = typeKeys(t, m, keyLeader, keyEsc)
+	if !m.ymMode || !strings.Contains(m.status, "ym mode: i to type in the pane") {
+		t.Fatalf("esc should stay in ym mode and point to i, got ym %v status %q", m.ymMode, m.status)
+	}
+
+	m.leader.Letters[config.TypeInPane] = ""
 	m = typeKeys(t, m, keyEsc)
 	if m.ymMode {
-		t.Fatal("esc should leave ym mode")
+		t.Fatal("with no type letter, esc should leave ym mode")
 	}
 }
 
@@ -260,7 +276,7 @@ func TestYMLetterBoxWaitsForTheLatestKey(t *testing.T) {
 		t.Fatal("the tick of the latest key should open the hint")
 	}
 
-	m = typeKeys(t, m, keyEsc, keyLeader)
+	m = typeKeys(t, m, letter('i'), keyLeader)
 	m = m.showYMLetterBox(first)
 	if m.ymLetterBox {
 		t.Fatal("a tick from an earlier ym mode must not open the hint")
@@ -328,9 +344,9 @@ func TestStickyYMModeKeepsOnAfterOpenLetters(t *testing.T) {
 	if !strings.Contains(m.status, "ym mode: y does nothing") {
 		t.Fatalf("an unknown letter should still say so, status %q", m.status)
 	}
-	m = typeKeys(t, m, keyEsc)
+	m = typeKeys(t, m, letter('i'))
 	if m.ymMode {
-		t.Fatal("esc should leave sticky ym mode")
+		t.Fatal("i should leave sticky ym mode")
 	}
 }
 

@@ -199,10 +199,12 @@ second without a key, a box over the bottom of the pane lists the letters
   `s` stack popup, `S` collapse stacks, `f` flag, `w` session list, `|` side by side, `1` deck,
   `~` home workspace, `u` usage, `?` help, `q` quit (asks first, even with no agent busy); `v` / `-` split the terminal right / below, `z` zoom,
   `x` close (these four switch to the terminal view first).
-- `esc` leaves. `ctrl+space` again leaves and sends `ctrl+space` to the program (nvim's completion,
+- `i` leaves, so you type in the pane again (as `i` in nvim). `esc` does not leave: in nvim it
+  means "stop typing", so ym only points to `i` (with `type_in_pane = ""`, `esc` leaves).
+  `ctrl+space` again leaves and sends `ctrl+space` to the program (nvim's completion,
   say). A letter with no action leaves, is not sent to the program, and the bar says so. A click
   or a paste leaves too.
-- With `[leader] sticky = true`, every letter keeps ym mode on until `esc`, and an unknown letter
+- With `[leader] sticky = true`, every letter keeps ym mode on until `i`, and an unknown letter
   is only dropped. A letter that opens an overlay hands it the keys; ym mode comes back when the
   overlay closes.
 - The leader works on session screens and on the deck. In a text field, a confirm prompt or an

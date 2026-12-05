@@ -44,7 +44,7 @@ func TestYMLetterBoxBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 	m = m.showYMLetterBox(ymLetterBoxMsg{seq: m.ymSeq})
 	view := ansi.Strip(m.View().Content)
 	lines := strings.Split(view, "\n")
-	for _, want := range []string{"move", "2 editor view", "] next worktree", "open", "s stack popup", "esc leave ym mode"} {
+	for _, want := range []string{"move", "2 editor view", "] next worktree", "open", "s stack popup", "i type in the pane"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the hint box should list %q:\n%s", want, view)
 		}
@@ -59,8 +59,8 @@ func TestYMLetterBoxBoxCoversThePaneWithoutResizingIt(t *testing.T) {
 		t.Fatalf("the box should stay above the pane's bottom border, got %q", bottom)
 	}
 
-	m = typeKeys(t, m, keyEsc)
-	if strings.Contains(ansi.Strip(m.View().Content), "esc leave ym mode") {
+	m = typeKeys(t, m, letter('i'))
+	if strings.Contains(ansi.Strip(m.View().Content), "i type in the pane") {
 		t.Fatal("leaving ym mode should hide the hint box")
 	}
 }

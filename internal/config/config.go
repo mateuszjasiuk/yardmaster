@@ -423,6 +423,11 @@ func (k Keys) KeyChord(name string) string {
 	return ""
 }
 
+// TypeInPane is the `[leader]` letter that leaves ym mode, so keys go to the
+// pane again. It has no `[keys]` chord: outside ym mode the keys already go to
+// the pane.
+const TypeInPane = "type_in_pane"
+
 // DefaultLeaderLetters are the ym mode letters, by `[keys]` name.
 func DefaultLeaderLetters() map[string]string {
 	return map[string]string{
@@ -433,7 +438,7 @@ func DefaultLeaderLetters() map[string]string {
 		"attention": "n", "back": "b", "palette": "a", "command_palette": "p",
 		"stack_popup": "s", "toggle_stacks": "S", "highlight": "f",
 		"side_panel": "w", "side_by_side": "|",
-		"global_config": "~", "usage": "u", "help": "?", "quit": "q",
+		"global_config": "~", "usage": "u", "help": "?", "quit": "q", TypeInPane: "i",
 		"term_split_v": "v", "term_split_h": "-", "term_zoom": "z", "term_close": "x",
 	}
 }
@@ -803,7 +808,7 @@ func (c *Config) validateLeader() error {
 	owners := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(c.Leader.Letters)) {
 		letter := c.Leader.Letters[name]
-		isAction := slices.Contains(names, name) && !IsBoardKey(name)
+		isAction := name == TypeInPane || slices.Contains(names, name) && !IsBoardKey(name)
 		if !isAction {
 			return fmt.Errorf("config `leader.%s` is not a ym action", name)
 		}

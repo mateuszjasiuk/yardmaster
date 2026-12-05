@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
@@ -248,6 +249,7 @@ func (m Model) leaderAllowed() bool {
 // mode is sticky.
 func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	key := ymKey(msg)
+	typeLetter := m.leader.Letters[config.TypeInPane]
 
 	switch {
 	case msg.String() == m.leader.Key:
@@ -257,8 +259,15 @@ func (m Model) handleYMKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		msg.Text = ""
 		mm, cmd := m.dispatchKey(msg)
 		return mm.(Model), cmd, true
-	case key == "esc":
+	case typeLetter != "" && key == typeLetter:
 		return m.leaveYMMode(), nil, true
+	case key == "esc" && typeLetter == "":
+		return m.leaveYMMode(), nil, true
+	case key == "esc":
+		// Esc means "stop typing" in nvim, so here it would teach the opposite
+		// habit: it stays in ym mode and points to the letter that types.
+		cmd := m.flashCmd("ym mode: " + typeLetter + " to type in the pane")
+		return m, cmd, true
 	case key == "space" && m.leader.Letters["command_palette"] != "":
 		key = m.leader.Letters["command_palette"]
 	}

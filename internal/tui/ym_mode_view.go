@@ -5,6 +5,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/config"
 )
 
 var (
@@ -67,7 +69,11 @@ func (m Model) renderYMLetterBox(width int) string {
 	rows = append(rows, wrapHints("move", move, inner)...)
 	rows = append(rows, wrapHints("open", open, inner)...)
 	leader := keyLabel(m.leader.Key)
-	rows = append(rows, keyhint("esc", "leave ym mode")+"  "+keyhint(m.leader.Key, "send "+leader+" to the pane"))
+	leave := keyhint("esc", "leave ym mode")
+	if letter := m.leader.Letters[config.TypeInPane]; letter != "" {
+		leave = keyhint(letter, "type in the pane")
+	}
+	rows = append(rows, leave+"  "+keyhint(m.leader.Key, "send "+leader+" to the pane"))
 
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
