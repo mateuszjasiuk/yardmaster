@@ -364,11 +364,11 @@ func flagValue(args []string, flag string) string {
 }
 
 // positionalPrompt is the first prompt argument, after the flags ym passes
-// (--session-id, --resume, --teammate-mode and -n take a value).
+// (--session-id, --resume, --settings, --teammate-mode and -n take a value).
 func positionalPrompt(args []string) string {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--session-id", "--resume", "--teammate-mode", "-n":
+		case "--session-id", "--resume", "--settings", "--teammate-mode", "-n":
 			i++
 		default:
 			if !strings.HasPrefix(args[i], "-") {

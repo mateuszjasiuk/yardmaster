@@ -125,7 +125,7 @@ func TestTypingWhileBusyDoesNotMixMessages(t *testing.T) {
 	term.Press("enter")
 	alpha.WaitStatus("busy")
 
-	assertReply(t, send(term, "hi"), "delivered when the agent is idle")
+	assertReply(t, send(term, "hi"), "delivered when its turn ends")
 	term.Type("second")
 	alpha.WaitBox("second")
 	term.Press("enter")
