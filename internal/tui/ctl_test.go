@@ -851,7 +851,7 @@ func TestCtlSendAndListSayWhyTheQueueWaits(t *testing.T) {
 				m.agentStatus[s.Pid()] = *tt.status
 			}
 			if tt.draft {
-				m.drafts[s] = draft{}
+				m.drafts[s] = draft{inputAt: time.Now()}
 			}
 			if tt.closed {
 				s.Close()
