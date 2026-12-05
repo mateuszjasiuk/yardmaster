@@ -151,11 +151,54 @@ func TestDraftMarkEdges(t *testing.T) {
 	})
 }
 
+func TestADraftLeftAloneStopsHoldingTheQueue(t *testing.T) {
+	const key = "repo/wt"
+	paste := func(t *testing.T, m Model) Model {
+		mm, _ := m.Update(tea.PasteMsg{Content: "more"})
+		return mm.(Model)
+	}
+	press := func(k tea.KeyPressMsg) func(*testing.T, Model) Model {
+		return func(t *testing.T, m Model) Model { return typeKeys(t, m, k) }
+	}
+	tests := []struct {
+		name     string
+		idle     time.Duration
+		then     func(*testing.T, Model) Model
+		wantHeld bool
+	}{
+		{name: "just under the timeout", idle: draftTimeout - time.Second, wantHeld: true},
+		{name: "past the timeout", idle: draftTimeout},
+		{name: "a key starts the timeout again", idle: draftTimeout, then: press(keyH), wantHeld: true},
+		{name: "one Esc starts it again", idle: draftTimeout, then: press(keyEsc), wantHeld: true},
+		{name: "an Enter the agent may not act on starts it again", idle: draftTimeout, then: press(keyEnter), wantHeld: true},
+		{name: "a paste starts it again", idle: draftTimeout, then: paste, wantHeld: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, s := draftModel(t)
+			m = typeKeys(t, m, keyH)
+			d := m.drafts[s]
+			d.inputAt = time.Now().Add(-tt.idle)
+			m.drafts[s] = d
+			if tt.then != nil {
+				m = tt.then(t, m)
+			}
+
+			m.state.Enqueue(key, "a note")
+			m.deliverQueued()
+
+			if held := len(m.state.Queue(key)) == 1; held != tt.wantHeld {
+				t.Fatalf("held = %t, want %t", held, tt.wantHeld)
+			}
+		})
+	}
+}
+
 func TestCtlSendSaysTheQueueIsHeldForTheDraft(t *testing.T) {
 	ws, _, m := stageModel(t)
 	s := ws.ActiveAgentSession()
 	m.agentStatus = map[int]AgentStatus{s.Pid(): {Status: "idle"}}
-	m.drafts[s] = draft{}
+	m.drafts[s] = draft{inputAt: time.Now()}
 
 	p, ch := pending(ctl.Request{Op: ctl.OpSend, Worktree: "r/a", Text: "a note"})
 	mm, _ := m.handleCtl(p)

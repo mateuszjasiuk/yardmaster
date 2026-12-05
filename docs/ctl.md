@@ -24,9 +24,12 @@ ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree'
 - They also wait while you are typing in that agent, so they never land in your own half-written
   message. ym can't read the input box, so it goes by your keys: any key marks a draft, and the
   mark goes when the agent starts the turn after your Enter, after `/clear` or `/resume`, or on
-  ctrl+c or Esc twice. The agent pane's top border shows `1 queued · waiting for your draft` in
-  yellow, and `ym ctl list` shows `held`. A draft you abandon keeps the queue waiting until you
-  clear it. Other commands that run without a turn (`/model`, `/help`) keep it waiting too.
+  ctrl+c or Esc twice. It also goes a minute after your last key or paste in that agent: ym can't
+  tell that you deleted your text with Backspace, so it doesn't wait for ever. Text you leave
+  unsent for longer than that gets the queued message added to it, and both are sent. The agent
+  pane's top border shows `1 queued · waiting for your draft` in yellow, and `ym ctl list` shows
+  `held`. Commands that run without a turn (`/model`, `/help`) also hold the queue for that
+  minute.
 - The `send` reply and `list` say why a queue waits: `held` (your draft), `busy` (a turn),
   `prompt` (a permission prompt or a question), `sending` (the last message went out and the
   agent has not started on it yet; the next one waits for that, or 20 s at most), `no-status`
