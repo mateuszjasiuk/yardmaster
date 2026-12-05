@@ -366,6 +366,13 @@ func (s *Session) Paste(text string) {
 	s.sendOrHold(func() { s.emu.Paste(text) })
 }
 
+// Type delivers text as typed keys, without the paste guards. It is held like
+// a paste while the program is starting.
+func (s *Session) Type(text string) {
+	s.ScrollToBottom()
+	s.sendOrHold(func() { s.emu.SendText(text) })
+}
+
 // Starting reports whether the program is running but has not drawn any
 // visible text yet.
 func (s *Session) Starting() bool { return s.starting.Load() && !s.closed.Load() }
