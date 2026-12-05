@@ -13,6 +13,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/agent"
 	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/ghstack"
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
@@ -590,8 +591,18 @@ func ghStackModel(t *testing.T) (Model, string) {
 func writeGhStack(t *testing.T, repoDir, branches string) {
 	t.Helper()
 	state := `{"schemaVersion": 1, "stacks": [{"number": 7, "branches": ` + branches + `}]}`
-	if err := os.WriteFile(filepath.Join(repoDir, ".git", "gh-stack"), []byte(state), 0o644); err != nil {
+	path := filepath.Join(repoDir, ".git", "gh-stack")
+	before := ghstack.ModTime(repoDir)
+	if err := os.WriteFile(path, []byte(state), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// Two writes can land within one tick of the file clock, and ym re-reads
+	// only a file whose time changed.
+	if !before.IsZero() {
+		later := before.Add(time.Second)
+		if err := os.Chtimes(path, later, later); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

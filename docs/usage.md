@@ -223,8 +223,9 @@ Every letter, and the leader itself, can be changed in `[leader]` ([config.md](c
   Like the agent board, it keeps one height while you type: up to 20 rows; a longer list scrolls.
 - `f1` (anywhere) or `?` (in the deck) shows the key and legend overlay, with each action's chord
   and its ym mode letter; any key closes it.
-- `alt+u` shows plan usage for every enabled provider. The gauge in the bar follows the focused
-  agent, so a Claude session never shows Codex usage and the other way round.
+- `alt+u` shows plan usage for every enabled provider, and for every signed-in
+  [Claude account](config.md#several-claude-accounts). The gauge in the bar follows the focused agent and
+  its worktree's account, so it never shows another provider's or account's usage.
 
 ## How agents are tracked
 

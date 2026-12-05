@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -363,9 +364,8 @@ func (m Model) barContextLabel() string {
 		}
 	}
 	if seg, ok := m.usageSegment(); ok {
-		provider, _ := m.activeUsageProvider()
-		snap, _, _ := m.usageState(provider)
-		binding, _ := snap.BindingWindow()
+		login, _ := m.activeUsageLogin()
+		binding, _ := m.usage[login].snap.BindingWindow()
 		s = usageSeverity(binding.Window.Utilization).Render(seg) + sep + s
 	}
 	// Leftmost, and last to be prepended, so it reads first: a pane parked off the
@@ -393,16 +393,22 @@ func (m Model) termScrollSegment() (string, bool) {
 	return fmt.Sprintf("scrollback -%d (type to resume)", s.ScrollOffset()), true
 }
 
-func (m Model) activeUsageProvider() (agent.Provider, bool) {
+// activeUsageLogin is the login behind the focused agent: its provider and, for
+// Claude, the account of the worktree it runs in.
+func (m Model) activeUsageLogin() (usageLogin, bool) {
 	if m.current == nil || m.current.ws == nil {
-		return "", false
+		return usageLogin{}, false
 	}
 	session := m.current.ws.ActiveAgentSession()
 	if session == nil {
-		return "", false
+		return usageLogin{}, false
 	}
-	provider := normalizedProvider(session.Provider)
-	return provider, providerIn(provider, m.agentProviders)
+	login := usageLogin{provider: normalizedProvider(session.Provider)}
+	if login.provider == agent.Claude {
+		login.account, _ = m.claudeAccountFor(m.current.path)
+	}
+
+	return login, providerIn(login.provider, m.agentProviders)
 }
 
 // usageSegment returns the plan-usage gauge — pie glyph, the binding window's
@@ -413,19 +419,11 @@ func (m Model) activeUsageProvider() (agent.Provider, bool) {
 // drift. Like the other volatile segments it sits left of the stable
 // repo / worktree label; it leads them because it hot-swaps with every poll.
 func (m Model) usageSegment() (string, bool) {
-	provider, ok := m.activeUsageProvider()
-	if !ok || m.screen != screenAgent || !m.usageFresh(provider) {
+	login, ok := m.activeUsageLogin()
+	if !ok || m.screen != screenAgent || !m.usageFresh(login) {
 		return "", false
 	}
-	// The gauge reads the default account's login, so it would show the wrong
-	// numbers next to an agent on another account.
-	if provider == agent.Claude && m.current != nil {
-		if _, configDir := m.claudeAccountFor(m.current.path); configDir != "" {
-			return "", false
-		}
-	}
-	snap, _, _ := m.usageState(provider)
-	binding, ok := snap.BindingWindow()
+	binding, ok := m.usage[login].snap.BindingWindow()
 	if !ok || binding.Window.Utilization < float64(m.usageThreshold) {
 		return "", false
 	}
@@ -1078,26 +1076,53 @@ const usageBurnMinSpan = 5 * time.Minute
 func (m Model) renderUsage(h int) string {
 	innerW := panelInnerWidth(m.width, 56)
 	rows := []string{header("usage", -1), ""}
-	for i, provider := range m.agentProviders {
+	for i, login := range m.shownUsageLogins() {
 		if i > 0 {
 			rows = append(rows, "")
 		}
-		rows = append(rows, repoHdrStyle.Render("  "+providerName(provider)))
-		snap, have, hist := m.usageState(provider)
-		if !have {
+		rows = append(rows, repoHdrStyle.Render("  "+login.label()))
+		state := m.usage[login]
+		if !state.have {
 			rows = append(rows, dimStyle.Render("  no usage data"))
+			rows = append(rows, usageProblemRows(state)...)
 			continue
 		}
-		windowRows := usageWindowRows(snap)
+		windowRows := usageWindowRows(state.snap)
 		if len(windowRows) == 0 {
 			rows = append(rows, dimStyle.Render("  no usage data"))
 			continue
 		}
 		rows = append(rows, windowRows...)
-		rows = append(rows, usageBurnRows(snap, hist)...)
+		rows = append(rows, usageBurnRows(state.snap, state.history)...)
+		rows = append(rows, usageProblemRows(state)...)
 	}
 	rows = append(rows, "", "  "+keyhint("esc", "close"))
 	return renderPanel(rows, innerW, m.width, h)
+}
+
+// usageProblemRows says how old a stale snapshot is and why fetching fails.
+// A failure right after a good fetch stays quiet while the numbers are fresh.
+func usageProblemRows(state usageState) []string {
+	stale := state.have && time.Since(state.snap.FetchedAt) > usageStaleAfter
+	if state.have && !stale {
+		return nil
+	}
+
+	var rows []string
+	if stale {
+		rows = append(rows, dimStyle.Render("  updated "+humanDur(time.Since(state.snap.FetchedAt))+" ago"))
+	}
+	switch {
+	case state.err == nil, errors.Is(state.err, usage.ErrNoCredentials) && !state.have:
+	case errors.Is(state.err, usage.ErrNoCredentials):
+		rows = append(rows, dimStyle.Render("  signed out"))
+	case errors.Is(state.err, usage.ErrUnauthorized):
+		rows = append(rows, dimStyle.Render("  sign-in expired: run Claude on this account"))
+	default:
+		rows = append(rows, dimStyle.Render("  last fetch failed"))
+	}
+
+	return rows
 }
 
 // usageWindowRows renders a gauge line (and an indented reset line) per

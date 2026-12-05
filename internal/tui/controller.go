@@ -739,6 +739,17 @@ func (c *Controller) ClaudeAccount(repoPath string) (name, configDir string) {
 	return "", ""
 }
 
+// ClaudeAccountNames lists the extra Claude accounts, sorted.
+func (c *Controller) ClaudeAccountNames() []string {
+	return slices.Sorted(maps.Keys(c.cfg.ClaudeAccounts))
+}
+
+// ClaudeAccountDir is the config folder of the extra Claude account name; ""
+// for the default account.
+func (c *Controller) ClaudeAccountDir(name string) string {
+	return c.cfg.ClaudeAccounts[name].ConfigDir
+}
+
 // claudeProjectsDirs lists where Claude keeps transcripts: the default
 // account's projects folder, then each extra account's. Session ids are
 // unique, so a lookup can search them all without knowing the account.

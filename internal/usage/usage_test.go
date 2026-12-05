@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,58 @@ func TestTokenFromJSON(t *testing.T) {
 
 	if _, err := tokenFromJSON([]byte(`{"claudeAiOauth": {"accessToken": ""}}`)); err != ErrNoCredentials {
 		t.Errorf("empty token err = %v, want ErrNoCredentials", err)
+	}
+}
+
+// Each account's token comes from its own config folder, and an account with no
+// login never borrows the default one.
+func TestFileTokenPerAccount(t *testing.T) {
+	home, private, empty := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	writeCredentials(t, filepath.Join(home, ".claude"), "sk-fake-default")
+	writeCredentials(t, private, "sk-fake-private")
+
+	for dir, want := range map[string]string{"": "sk-fake-default", private: "sk-fake-private"} {
+		if tok, err := fileToken(dir); err != nil || tok != want {
+			t.Errorf("fileToken(%q) = %q, %v, want %q", dir, tok, err, want)
+		}
+	}
+	if tok, err := fileToken(empty); err != ErrNoCredentials {
+		t.Errorf("fileToken of a folder with no login = %q, %v, want ErrNoCredentials", tok, err)
+	}
+
+	// The default account moves with CLAUDE_CONFIG_DIR.
+	t.Setenv("CLAUDE_CONFIG_DIR", private)
+	if tok, err := fileToken(""); err != nil || tok != "sk-fake-private" {
+		t.Errorf("fileToken with CLAUDE_CONFIG_DIR = %q, %v", tok, err)
+	}
+}
+
+func TestKeychainService(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if got := keychainService(""); got != "Claude Code-credentials" {
+		t.Errorf("default service = %q", got)
+	}
+	// The suffix is the first 8 hex digits of sha256 of the folder.
+	const want = "Claude Code-credentials-d8a33743"
+	if got := keychainService("/Users/u/.private"); got != want {
+		t.Errorf("account service = %q, want %q", got, want)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "/Users/u/.private")
+	if got := keychainService(""); got != want {
+		t.Errorf("default service with CLAUDE_CONFIG_DIR = %q, want %q", got, want)
+	}
+}
+
+func writeCredentials(t *testing.T, dir, token string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := `{"claudeAiOauth": {"accessToken": "` + token + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

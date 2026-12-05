@@ -3,7 +3,11 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -575,14 +579,20 @@ func usageModel(five, week float64) Model {
 	m.screen = screenAgent
 	m.usageThreshold = 50
 	now := time.Now()
-	m.usageSnap = usage.Snapshot{
+	snap := usage.Snapshot{
 		FiveHour:  &usage.Window{Utilization: five, ResetsAt: now.Add(2*time.Hour + 40*time.Minute + 30*time.Second)},
 		SevenDay:  &usage.Window{Utilization: week, ResetsAt: now.Add(72 * time.Hour)},
 		FetchedAt: now,
 	}
-	m.usageHave = true
+	m.usage = map[usageLogin]usageState{claudeLogin: {snap: snap, have: true}}
 	return m
 }
+
+var (
+	claudeLogin  = usageLogin{provider: agent.Claude}
+	codexLogin   = usageLogin{provider: agent.Codex}
+	privateLogin = usageLogin{provider: agent.Claude, account: "private"}
+)
 
 func TestBarUsageSegmentGating(t *testing.T) {
 	m := usageModel(68, 40)
@@ -598,20 +608,20 @@ func TestBarUsageSegmentGating(t *testing.T) {
 	}
 
 	// Below the threshold the gauge stays out of the bar entirely.
-	m.usageSnap.FiveHour.Utilization = 42
+	m.usage[claudeLogin].snap.FiveHour.Utilization = 42
 	if bar := barLine(t, m); strings.Contains(bar, "42%") {
 		t.Errorf("segment should hide below the threshold:\n%s", bar)
 	}
 
 	// The gate is at-or-above: exactly the threshold shows.
-	m.usageSnap.FiveHour.Utilization = 50
+	m.usage[claudeLogin].snap.FiveHour.Utilization = 50
 	if bar := barLine(t, m); !strings.Contains(bar, "50%") {
 		t.Errorf("segment should show at exactly the threshold:\n%s", bar)
 	}
 
 	// Off the agent screen the gauge never appears, however hot the window —
 	// the deck and every other screen stay untouched.
-	m.usageSnap.FiveHour.Utilization = 95
+	m.usage[claudeLogin].snap.FiveHour.Utilization = 95
 	for _, s := range []screen{screenEditor, screenTerminal, screenPicker} {
 		m.screen = s
 		if bar := barLine(t, m); strings.Contains(bar, "95%") {
@@ -622,7 +632,9 @@ func TestBarUsageSegmentGating(t *testing.T) {
 	// A stale snapshot (older than 5 minutes) hides the segment: the number
 	// may no longer be true, and a wrong gauge is worse than none.
 	m.screen = screenAgent
-	m.usageSnap.FetchedAt = time.Now().Add(-6 * time.Minute)
+	state := m.usage[claudeLogin]
+	state.snap.FetchedAt = time.Now().Add(-6 * time.Minute)
+	m.usage[claudeLogin] = state
 	if bar := barLine(t, m); strings.Contains(bar, "95%") {
 		t.Errorf("a stale snapshot should hide the segment:\n%s", bar)
 	}
@@ -652,10 +664,8 @@ func TestUsageBarMatchesActiveAgentProvider(t *testing.T) {
 			{Provider: agent.Codex, Title: "jade-otter"},
 		},
 	}}
-	m.usageSnap = usageModel(80, 20).usageSnap
-	m.usageHave = true
-	m.codexUsageSnap = codexUsageSnapshot(60, 25)
-	m.codexUsageHave = true
+	m.usage = usageModel(80, 20).usage
+	m.usage[codexLogin] = usageState{snap: codexUsageSnapshot(60, 25), have: true}
 
 	// The Claude agent sees only the Claude estimate, even though a fresh Codex
 	// estimate also exists.
@@ -683,8 +693,7 @@ func TestCodexOnlyExposesCodexUsage(t *testing.T) {
 	m.current = &workspaceRef{repo: "r", worktree: "w", ws: &session.Workspace{
 		Agents: []*session.Session{{Provider: agent.Codex, Title: "jade-otter"}},
 	}}
-	m.codexUsageSnap = codexUsageSnapshot(72, 20)
-	m.codexUsageHave = true
+	m.usage = map[usageLogin]usageState{codexLogin: {snap: codexUsageSnapshot(72, 20), have: true}}
 
 	if bar := barLine(t, m); !strings.Contains(bar, "72%") {
 		t.Errorf("Codex-only bar should show Codex usage:\n%s", bar)
@@ -705,7 +714,7 @@ func TestBarUsageSegmentWeekBinding(t *testing.T) {
 	if !strings.Contains(bar, "wk 84%") {
 		t.Errorf("bar should show the binding week window as wk:\n%s", bar)
 	}
-	weekday := strings.ToLower(m.usageSnap.SevenDay.ResetsAt.Local().Format("Mon"))
+	weekday := strings.ToLower(m.usage[claudeLogin].snap.SevenDay.ResetsAt.Local().Format("Mon"))
 	if !strings.Contains(bar, weekday) {
 		t.Errorf("week binding should show the reset weekday %q:\n%s", weekday, bar)
 	}
@@ -741,11 +750,13 @@ func TestUsageOverlayRows(t *testing.T) {
 	// A rising sample ring spanning >5 minutes: the burn row appears with a
 	// rate and, since capping lands before the reset, the projection line.
 	now := time.Now()
-	m.usageHist = []usageSample{
+	state := m.usage[claudeLogin]
+	state.history = []usageSample{
 		{at: now.Add(-10 * time.Minute), util: 60},
 		{at: now.Add(-5 * time.Minute), util: 64},
 		{at: now, util: 68},
 	}
+	m.usage[claudeLogin] = state
 
 	out := renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
 	for _, want := range []string{"USAGE", "session", "68%", "week", "84%", "resets", "%/hr", "at this pace", "esc"} {
@@ -759,8 +770,9 @@ func TestUsageOverlayRows(t *testing.T) {
 	}
 
 	// Only the five-hour window present: week vanishes too.
-	m.usageSnap.SevenDay = nil
-	m.usageHist = nil
+	state.snap.SevenDay = nil
+	state.history = nil
+	m.usage[claudeLogin] = state
 	out = renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
 	if strings.Contains(out, "week") {
 		t.Errorf("overlay should skip the absent week window:\n%s", out)
@@ -778,14 +790,150 @@ func TestUsageOverlayRows(t *testing.T) {
 func TestUsageOverlayIncludesEveryEnabledProvider(t *testing.T) {
 	m := usageModel(68, 84)
 	m.agentProviders = []agent.Provider{agent.Claude, agent.Codex}
-	m.codexUsageSnap = codexUsageSnapshot(31, 55)
-	m.codexUsageHave = true
+	m.usage[codexLogin] = usageState{snap: codexUsageSnapshot(31, 55), have: true}
 
 	out := renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
 	for _, want := range []string{"Claude", "Codex", "68%", "84%", "31%", "55%"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("multi-provider overlay missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// privateUsageModel is usageModel with an extra "private" account that owns the
+// focused worktree.
+func privateUsageModel() Model {
+	m := usageModel(68, 40)
+	m.ctrl.cfg.ClaudeAccounts = map[string]config.ClaudeAccount{
+		"private": {ConfigDir: "/home/u/.private", Folders: []string{"/r"}},
+	}
+	m.current.ws.Agents[0].Provider = agent.Claude
+
+	return m
+}
+
+func TestBarUsageFollowsTheWorktreesAccount(t *testing.T) {
+	m := privateUsageModel()
+
+	// Only the default account has numbers: they are not this worktree's.
+	if bar := barLine(t, m); strings.Contains(bar, "68%") {
+		t.Errorf("bar should not show another account's usage:\n%s", bar)
+	}
+
+	mm, _ := m.Update(usageMsg{login: privateLogin, snap: usageModel(91, 40).usage[claudeLogin].snap})
+	m = mm.(Model)
+	if bar := barLine(t, m); !strings.Contains(bar, "91%") || strings.Contains(bar, "68%") {
+		t.Errorf("bar should show the private account's usage:\n%s", bar)
+	}
+
+	// A worktree outside the account's folders is back on the default account.
+	m.current.path = "/elsewhere/w"
+	if bar := barLine(t, m); !strings.Contains(bar, "68%") || strings.Contains(bar, "91%") {
+		t.Errorf("bar should show the default account's usage:\n%s", bar)
+	}
+}
+
+func TestUsageOverlayListsEveryAccount(t *testing.T) {
+	m := privateUsageModel()
+	m.applyUsage(privateLogin, usageModel(91, 40).usage[claudeLogin].snap)
+	overlay := func() string {
+		return renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
+	}
+
+	out := overlay()
+	for _, want := range []string{"Claude · private", "68%", "91%"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("overlay missing %q:\n%s", want, out)
+		}
+	}
+
+	// A default account with no login is left out when another one has numbers.
+	m.usage = map[usageLogin]usageState{privateLogin: m.usage[privateLogin]}
+	m.failUsage(claudeLogin, usage.ErrNoCredentials)
+	if got := m.shownUsageLogins(); !slices.Equal(got, []usageLogin{privateLogin}) {
+		t.Errorf("shown logins = %v, want only private", got)
+	}
+
+	// A login that signs out keeps the numbers it had.
+	m.failUsage(privateLogin, usage.ErrNoCredentials)
+	if out := overlay(); !strings.Contains(out, "91%") {
+		t.Errorf("overlay should keep the last numbers:\n%s", out)
+	}
+
+	// With no login anywhere, Claude is still listed once, without data.
+	m.usage = nil
+	m.failUsage(claudeLogin, usage.ErrNoCredentials)
+	m.failUsage(privateLogin, usage.ErrNoCredentials)
+	if got := m.shownUsageLogins(); !slices.Equal(got, []usageLogin{claudeLogin}) {
+		t.Errorf("shown logins = %v, want only the default", got)
+	}
+}
+
+// TestUsagePollReadsEachAccountsFolder: only the default account has a login,
+// so polling the private one finds none instead of borrowing it. Nothing
+// reaches the network unless that breaks.
+func TestUsagePollReadsEachAccountsFolder(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("would read the real login Keychain")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	creds := []byte(`{"claudeAiOauth": {"accessToken": "sk-fake-default"}}`)
+	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), creds, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := privateUsageModel()
+	m.ctrl.cfg.ClaudeAccounts["private"] = config.ClaudeAccount{ConfigDir: t.TempDir()}
+
+	want := []usageLogin{claudeLogin, privateLogin}
+	if got := m.usageLogins(); !slices.Equal(got, want) {
+		t.Fatalf("logins = %v, want %v", got, want)
+	}
+	msg := m.pollUsageCmd(privateLogin)().(usageMsg)
+	if msg.login != privateLogin || !errors.Is(msg.err, usage.ErrNoCredentials) {
+		t.Errorf("poll = %+v, want ErrNoCredentials", msg)
+	}
+}
+
+func TestUsageOverlaySaysWhyNumbersAreOld(t *testing.T) {
+	m := usageModel(68, 40)
+	overlay := func() string {
+		return renderToTerminal(t, m.renderUsage(m.height-m.barHeight()), m.width, m.height-m.barHeight())
+	}
+	fail := func(err error) {
+		mm, _ := m.Update(usageMsg{login: claudeLogin, err: err})
+		m = mm.(Model)
+	}
+
+	// One failure right after a good fetch says nothing.
+	fail(usage.ErrUnauthorized)
+	if out := overlay(); strings.Contains(out, "updated") || strings.Contains(out, "expired") {
+		t.Errorf("fresh numbers need no warning:\n%s", out)
+	}
+
+	state := m.usage[claudeLogin]
+	state.snap.FetchedAt = time.Now().Add(-3 * time.Hour)
+	m.usage[claudeLogin] = state
+	for err, want := range map[error]string{
+		usage.ErrUnauthorized:  "sign-in expired: run Claude on this account",
+		usage.ErrNoCredentials: "signed out",
+		errors.New("no route"): "last fetch failed",
+	} {
+		fail(err)
+		if out := overlay(); !strings.Contains(out, "68%") || !strings.Contains(out, "updated 3h") || !strings.Contains(out, want) {
+			t.Errorf("stale overlay after %v should say %q:\n%s", err, want, out)
+		}
+	}
+
+	// With no numbers at all the reason is still given.
+	m.usage = nil
+	fail(usage.ErrUnauthorized)
+	if out := overlay(); !strings.Contains(out, "no usage data") || !strings.Contains(out, "sign-in expired") {
+		t.Errorf("overlay should explain the missing data:\n%s", out)
 	}
 }
 
