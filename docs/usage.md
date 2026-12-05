@@ -189,7 +189,8 @@ Every new agent gets a name no other session uses, by default a first-generation
 
 `ctrl+space` (the leader) turns on ym mode: the next key is a letter for ym instead of input for
 the program in the pane. The bar shows a cyan `YM` sign next to the view icons. After a
-second without a key, a box over the bottom of the pane lists the letters.
+second without a key, a box over the bottom of the pane lists the letters
+(`[leader] letter_box = false` turns it off; `?` help lists them too).
 
 - **Move letters keep ym mode on**, so you can press them again: `2` / `3` / `4` views, `]` / `[`
   worktrees, `.` / `,` agents, `h/j/k/l` pane focus (side by side, `h` / `l` move between nvim and

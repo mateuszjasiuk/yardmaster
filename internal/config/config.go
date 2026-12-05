@@ -337,11 +337,13 @@ type Keys struct {
 // Leader is the `[leader]` table. Key enters ym mode; Letters maps an action's
 // `[keys]` name to the letter that runs it in ym mode. An empty Key turns ym
 // mode off, and an empty letter turns that letter off. Sticky keeps ym mode
-// on after every letter, until Esc.
+// on after every letter, until Esc. LetterBox shows the box of letters after a
+// second without a key.
 type Leader struct {
-	Key     string
-	Sticky  bool
-	Letters map[string]string
+	Key       string
+	Sticky    bool
+	LetterBox bool
+	Letters   map[string]string
 }
 
 // UnmarshalTOML merges the table over the defaults already in l, so a config
@@ -357,12 +359,12 @@ func (l *Leader) UnmarshalTOML(data any) error {
 		letters = map[string]string{}
 	}
 	for name, value := range table {
-		if name == "sticky" {
-			sticky, ok := value.(bool)
+		if flag, isFlag := l.flag(name); isFlag {
+			on, ok := value.(bool)
 			if !ok {
-				return fmt.Errorf("config `leader.sticky` must be true or false")
+				return fmt.Errorf("config `leader.%s` must be true or false", name)
 			}
-			l.Sticky = sticky
+			*flag = on
 			continue
 		}
 		s, ok := value.(string)
@@ -378,6 +380,18 @@ func (l *Leader) UnmarshalTOML(data any) error {
 	l.Letters = letters
 
 	return nil
+}
+
+// flag returns the `[leader]` true/false setting called name, if there is one.
+func (l *Leader) flag(name string) (*bool, bool) {
+	switch name {
+	case "sticky":
+		return &l.Sticky, true
+	case "letter_box":
+		return &l.LetterBox, true
+	}
+
+	return nil, false
 }
 
 // KeyNames returns the toml names of every `[keys]` action, in field order.
@@ -462,7 +476,7 @@ func Default() Config {
 			TermScrollUp: "shift+pgup", TermScrollDown: "shift+pgdown",
 			Usage: "alt+u", CommandPalette: "alt+p",
 		},
-		Leader: Leader{Key: "ctrl+space", Letters: DefaultLeaderLetters()},
+		Leader: Leader{Key: "ctrl+space", LetterBox: true, Letters: DefaultLeaderLetters()},
 		Usage:  Usage{Threshold: 50, ContextHintTokens: 150000},
 		Display: Display{
 			Icons: IconsNerd, AgentStrip: true, SideBySideDim: DimFaint, PaneBoxes: true,

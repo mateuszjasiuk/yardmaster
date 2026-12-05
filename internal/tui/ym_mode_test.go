@@ -225,6 +225,25 @@ func TestYMModeDeckLetters(t *testing.T) {
 	}
 }
 
+func TestYMLetterBoxOffInConfig(t *testing.T) {
+	m := ymModel(t)
+	m.screen = screenEditor
+	m.leader.LetterBox = false
+
+	mm, cmd := m.handleKey(keyLeader)
+	m = mm.(Model)
+	if !m.ymMode || cmd != nil {
+		t.Fatalf("the leader should enter ym mode with no letter box wait, ym %v cmd %v", m.ymMode, cmd != nil)
+	}
+	mm, cmd = m.handleKey(letter('2'))
+	if cmd != nil {
+		t.Fatal("a letter should start no letter box wait")
+	}
+	if mm.(Model).ymLetterBox {
+		t.Fatal("the letter box should stay closed")
+	}
+}
+
 func TestYMLetterBoxWaitsForTheLatestKey(t *testing.T) {
 	m := ymModel(t)
 	m.screen = screenEditor
