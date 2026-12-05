@@ -188,7 +188,8 @@ Every new agent gets a name no other session uses, by default a first-generation
 ## ym mode
 
 `ctrl+space` (the leader) turns on ym mode: the next key is a letter for ym instead of input for
-the program in the pane. The bar shows a cyan `YM` sign next to the view icons. After a
+the program in the pane. A cyan `YM` sign shows on the bar next to the view icons and on the
+focused pane's bottom border, and the pane hides its cursor. After a
 second without a key, a box over the bottom of the pane lists the letters
 (`[leader] letter_box = false` turns it off; `?` help lists them too).
 
