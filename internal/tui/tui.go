@@ -253,17 +253,16 @@ type boardRow struct {
 	worktree string
 	path     string
 
-	agentIdx    int // index in ws.Agents
-	pid         int
-	label       string // display name
-	provider    agent.Provider
-	status      string    // right-hand status column ("closed" or "no agent" on a worktree row)
-	attn        attnLevel // includes derived waiting
-	busy        bool      // the agent is working
-	starting    bool      // the agent has not drawn yet
-	stage       string    // what the session says it is at
-	description string    // what the session says it is about
-	sessionID   string    // the provider's conversation id, "" until known
+	agentIdx  int // index in ws.Agents
+	pid       int
+	label     string // display name
+	provider  agent.Provider
+	status    string    // right-hand status column ("closed" or "no agent" on a worktree row)
+	attn      attnLevel // includes derived waiting
+	busy      bool      // the agent is working
+	starting  bool      // the agent has not drawn yet
+	stage     string    // what the session says it is at
+	sessionID string    // the provider's conversation id, "" until known
 }
 
 // isAgent reports whether a board row is an agent, running or still waiting
@@ -2413,7 +2412,7 @@ func (m Model) agentGroup(key, repoName, wtName, path string) (agentGroup, bool)
 		g.agents = append(g.agents, boardRow{
 			kind: rowAgent, key: key, repo: repoName, worktree: wtName, path: path,
 			agentIdx: i, pid: pid, label: agentTitle(provider, a.Title), provider: provider,
-			status: status, attn: attn, busy: busy, starting: starting, stage: a.Stage, description: a.Description, sessionID: a.SessionID,
+			status: status, attn: attn, busy: busy, starting: starting, stage: a.Stage, sessionID: a.SessionID,
 		})
 		g.attn = max(g.attn, attn)
 		g.busy = g.busy || busy
@@ -2435,7 +2434,7 @@ func (m Model) queuedAgentGroup(key, repoName, wtName, path string) agentGroup {
 		g.agents = append(g.agents, boardRow{
 			kind: rowQueued, key: key, repo: repoName, worktree: wtName, path: path,
 			agentIdx: i, label: agentTitle(provider, a.Label), provider: provider,
-			status: "starting…", starting: true, stage: a.Stage, description: a.Description,
+			status: "starting…", starting: true, stage: a.Stage,
 		})
 	}
 

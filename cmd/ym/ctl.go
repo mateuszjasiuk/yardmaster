@@ -32,8 +32,8 @@ Talk to the running ym. Worktrees are named "repo/name".
                                         say what a session is at ("step 2", "review"), up to 16
                                         characters: your own, or the worktree's active session
   describe TEXT | --clear [--worktree repo/name]
-                                        say what a session is about, up to 60 characters; the
-                                        deck shows it under the worktree name
+                                        say what a session is about, up to 60 characters; it
+                                        shows after the session's name in its pane border
 
   feature new <repo> <name> --manager <repo/name> [--notes PATH]
                                         start a feature, led by the manager's session

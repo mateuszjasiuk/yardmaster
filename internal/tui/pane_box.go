@@ -29,7 +29,7 @@ func (m Model) paneFrame(screen string, p sessionPane, border lipgloss.Style) st
 		foot = m.ymSign()
 	}
 
-	return renderPaneBox(screen, paneTitle(p.s), m.heldNote(p.s), foot, p.w, p.h, border)
+	return renderPaneBox(screen, paneTitle(p.s), p.s.Description, m.heldNote(p.s), foot, p.w, p.h, border)
 }
 
 // paneTitle is the name in a pane's top border: "nvim", or the agent's name.
@@ -42,10 +42,12 @@ func paneTitle(s *session.Session) string {
 
 // renderPaneBox draws a rounded border in the border style around a session's
 // screen, which is w×h cells inside the border, with the title in the top
-// border after the corner and one line, and the note (if any) in yellow after
-// the title. foot (the YM sign, or "") sits in the bottom border, as the title
-// sits in the top one.
-func renderPaneBox(screen, title, note, foot string, w, h int, border lipgloss.Style) string {
+// border after the corner and one line, then the description (if any, what an
+// agent says it is about) and the note (if any) in yellow. The note keeps its
+// room first: the description gets what is left and is cut with "…", e.g.
+// "╭─Golbat · Overtime report API re… ─ 1 queued ─╮". foot (the YM sign, or "")
+// sits in the bottom border, as the title sits in the top one.
+func renderPaneBox(screen, title, description, note, foot string, w, h int, border lipgloss.Style) string {
 	edge := lipgloss.RoundedBorder()
 	lines := splitLines(screen)
 	left, right := border.Render(edge.Left), border.Render(edge.Right)
@@ -54,7 +56,19 @@ func renderPaneBox(screen, title, note, foot string, w, h int, border lipgloss.S
 	title = truncateTo(title, w-2)
 	head := border.Render(edge.TopLeft + edge.Top + title)
 	used := 2 + lipgloss.Width(title)
-	const aroundNote = 4 // " ─ " before it, " " after it
+	const (
+		aroundNote        = 4 // " ─ " before it, " " after it
+		aroundDescription = 3 // " · " before it
+	)
+	noteRoom := 0
+	if note != "" {
+		noteRoom = aroundNote + lipgloss.Width(note)
+	}
+	if room := w - used - noteRoom - aroundDescription; description != "" && room > 1 {
+		description = truncateTo(description, room)
+		head += border.Render(" · " + description)
+		used += aroundDescription + lipgloss.Width(description)
+	}
 	if room := w - used - aroundNote; note != "" && room > 0 {
 		note = truncateTo(note, room)
 		head += border.Render(" "+edge.Top+" ") + heldStyle.Render(note) + border.Render(" ")

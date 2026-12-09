@@ -86,9 +86,9 @@ ym ctl describe "Redirect loop after login" # from an agent: say what this sessi
   it is for that worktree's active session. `--clear` removes it. ym keeps it with the session, so it
   is back after a restart.
 - `describe` sets one line on what a session is about ("Redirect loop after login"), at most 60
-  characters. The session list shows it in the box under the worktree name, cut with `…` when it is
-  wider than the box; `ym ctl list` shows it whole. It picks its session, clears and is kept like
-  `stage`.
+  characters. It shows in the session's pane border after its name (`╭─Golbat · Redirect loop
+  after login──╮`, with `pane_boxes` on), cut with `…` when the pane is narrow, and in
+  `ym ctl list`. It picks its session, clears and is kept like `stage`.
 
 Each ym instance has its own socket under `~/.local/state/ym/` (or a short per-user directory under
 `/tmp` when that path is too long for a socket). Programs started by ym get its path in
