@@ -731,35 +731,20 @@ func (m Model) handleCtlEnter(msg ctlEnterMsg) (tea.Model, tea.Cmd) {
 // request comes from (its token), or a worktree's active session. It saves the
 // stage with the session, so it is back after a restart.
 func (m Model) ctlStage(p *ctl.Pending) (tea.Model, tea.Cmd) {
-	stage, err := checkStage(p.Req.Text, p.Req.Clear)
-	if err != nil {
-		p.Fail(err)
-		return m, nil
-	}
-
-	key, s, err := m.ctlStageTarget(p.Req)
-	if err != nil {
-		p.Fail(err)
-		return m, nil
-	}
-
-	s.Stage = stage
-	save := m.saveAgents(key)
-
-	msg := fmt.Sprintf("%s's stage is %q", key, stage)
-	if stage == "" {
-		msg = "cleared " + key + "'s stage"
-	}
-	p.Reply(ctl.Response{OK: true, Message: msg})
-
-	return m, save
+	return m.ctlSessionText(p, "stage", checkStage, func(s *session.Session, stage string) { s.Stage = stage })
 }
 
 // ctlDescribe sets or clears what an agent session says it is about, for the
-// same session ctlStage would pick. It saves the description with the session,
-// so it is back after a restart.
+// same session and saved the same way as ctlStage.
 func (m Model) ctlDescribe(p *ctl.Pending) (tea.Model, tea.Cmd) {
-	description, err := checkDescription(p.Req.Text, p.Req.Clear)
+	return m.ctlSessionText(p, "description", checkDescription, func(s *session.Session, description string) { s.Description = description })
+}
+
+// ctlSessionText checks the request's text with check, gives it to the
+// session ctlStageTarget picks with set, and saves the session. what names the
+// text in the reply ("stage", "description").
+func (m Model) ctlSessionText(p *ctl.Pending, what string, check func(text string, clear bool) (string, error), set func(*session.Session, string)) (tea.Model, tea.Cmd) {
+	value, err := check(p.Req.Text, p.Req.Clear)
 	if err != nil {
 		p.Fail(err)
 		return m, nil
@@ -771,12 +756,12 @@ func (m Model) ctlDescribe(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	s.Description = description
+	set(s, value)
 	save := m.saveAgents(key)
 
-	msg := fmt.Sprintf("%s's description is %q", key, description)
-	if description == "" {
-		msg = "cleared " + key + "'s description"
+	msg := fmt.Sprintf("%s's %s is %q", key, what, value)
+	if value == "" {
+		msg = "cleared " + key + "'s " + what
 	}
 	p.Reply(ctl.Response{OK: true, Message: msg})
 
