@@ -211,6 +211,9 @@ type sidePanelBlock struct {
 	lead        []sidePanelRow
 	look        sidePanelBoxLook
 	title, body string
+	// description is what the session says it is about, a row of its own
+	// under the body; "" leaves the row out.
+	description string
 	stage       string
 	pr          prMark
 	context     contextMark
@@ -225,9 +228,13 @@ type sidePanelBlock struct {
 	joinsNext bool
 }
 
-// height is how many rows the block takes: its lead rows, the box's three and
-// the blank row after it.
+// height is how many rows the block takes: its lead rows, the box's three (four
+// with a description) and the blank row after it.
 func (b sidePanelBlock) height() int {
+	if b.description != "" {
+		return len(b.lead) + 5
+	}
+
 	return len(b.lead) + 4
 }
 
@@ -235,7 +242,7 @@ func (b sidePanelBlock) height() int {
 // boxes don't run into each other. That row is blank, or holds the line to the
 // next box of the same group.
 func (b sidePanelBlock) rows() []sidePanelRow {
-	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.stage, b.pr, b.context, b.target)...)
+	rows := append(slices.Clone(b.lead), b.look.render(b.title, b.body, b.description, b.stage, b.pr, b.context, b.target)...)
 	if b.joinsNext {
 		return append(rows, sidePanelRow{text: " " + barSep.Render("│") + strings.Repeat(" ", sidePanelWidth-2)})
 	}
@@ -394,7 +401,7 @@ func (m Model) sessionBoxes(g *agentGroup) []sidePanelBlock {
 				heavy: active, sign: sign, mark: mark, seen: a.attn == attnSeen,
 				signSt: signSt, titleSt: identityStyle, bodySt: worktreeSt,
 			},
-			title: a.label, body: worktree, stage: a.stage, pr: pr, context: context,
+			title: a.label, body: worktree, description: a.description, stage: a.stage, pr: pr, context: context,
 			target: sidePanelRow{agent: a},
 			attn:   a.attn, active: active,
 		})
@@ -545,8 +552,9 @@ type sidePanelBoxLook struct {
 // stage (if any) at its right end. A heavy box has
 // an accent bar in that first column, which a status colour on its border
 // can't hide. Every row opens what target opens, but a click on the PR opens
-// the PR.
-func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, context contextMark, target sidePanelRow) []sidePanelRow {
+// the PR. A description (if any) takes a row of its own under the body, cut
+// with "…" when it is wider than the box.
+func (b sidePanelBoxLook) render(title, body, description, stage string, pr prMark, context contextMark, target sidePanelRow) []sidePanelRow {
 	const boxW = sidePanelWidth - 1
 	edge := lipgloss.RoundedBorder()
 	if b.heavy {
@@ -588,17 +596,30 @@ func (b sidePanelBoxLook) render(title, body, stage string, pr prMark, context c
 	}
 	body = padLine(b.bodySt.Render(truncateTo(body, boxW-2)), boxW-2)
 
-	rows := []sidePanelRow{target, target, target}
-	rows[0].text = beforeFill + border.Render(strings.Repeat(edge.Top, fillW)) + afterFill
+	top := target
+	top.text = beforeFill + border.Render(strings.Repeat(edge.Top, fillW)) + afterFill
 	if prFits {
-		rows[0].prURL = pr.url
-		rows[0].prFrom = lipgloss.Width(beforeFill) + fillW + 1
-		rows[0].prTo = rows[0].prFrom + prW
+		top.prURL = pr.url
+		top.prFrom = lipgloss.Width(beforeFill) + fillW + 1
+		top.prTo = top.prFrom + prW
 	}
-	rows[1].text = margin + border.Render(edge.Left) + body + border.Render(edge.Right)
-	rows[2].text = margin + bottomBorder(edge, border, stage, context, boxW)
+	rows := []sidePanelRow{top, insideRow(target, margin, edge, border, body)}
+	if description != "" {
+		line := padLine(truncateTo(description, boxW-2), boxW-2)
+		rows = append(rows, insideRow(target, margin, edge, border, line))
+	}
+	bottom := target
+	bottom.text = margin + bottomBorder(edge, border, stage, context, boxW)
 
-	return rows
+	return append(rows, bottom)
+}
+
+// insideRow is target drawn as a row between a box's side borders, holding
+// line, which is already as wide as the inside of the box.
+func insideRow(target sidePanelRow, margin string, edge lipgloss.Border, border lipgloss.Style, line string) sidePanelRow {
+	target.text = margin + border.Render(edge.Left) + line + border.Render(edge.Right)
+
+	return target
 }
 
 // bottomBorder is a box's bottom border, boxW wide, with the context mark (if
