@@ -61,6 +61,8 @@ type AgentState struct {
 	SessionID string         `json:"session_id"`
 	Label     string         `json:"label"`
 	Stage     string         `json:"stage,omitempty"`
+	// Description says what the session is about (`ym ctl describe`).
+	Description string `json:"description,omitempty"`
 }
 
 // dir returns ym's state directory (honoring XDG_STATE_HOME).

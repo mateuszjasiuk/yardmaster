@@ -31,6 +31,9 @@ Talk to the running ym. Worktrees are named "repo/name".
   stage TEXT | --clear [--worktree repo/name]
                                         say what a session is at ("step 2", "review"), up to 16
                                         characters: your own, or the worktree's active session
+  describe TEXT | --clear [--worktree repo/name]
+                                        say what a session is about, up to 60 characters; it
+                                        shows after the session's name in its pane border
 
   feature new <repo> <name> --manager <repo/name> [--notes PATH]
                                         start a feature, led by the manager's session
@@ -235,8 +238,8 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 			return req, false, fmt.Errorf("%s takes one worktree", cmd)
 		}
 		req.Worktree = positional[0]
-	case "stage":
-		if err := parseStageArgs(&req, worktreeFlag, textArg(text, positional)); err != nil {
+	case "stage", "describe":
+		if err := parseSessionTextArgs(&req, ctl.Op(cmd), worktreeFlag, textArg(text, positional)); err != nil {
 			return req, false, err
 		}
 	case "feature":
@@ -246,8 +249,8 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	default:
 		return req, false, fmt.Errorf("unknown command %q", cmd)
 	}
-	if worktreeFlag != "" && req.Op != ctl.OpStage {
-		return req, false, fmt.Errorf("--worktree is only for stage")
+	if worktreeFlag != "" && req.Op != ctl.OpStage && req.Op != ctl.OpDescribe {
+		return req, false, fmt.Errorf("--worktree is only for stage and describe")
 	}
 	if req.Model != "" && req.Op != ctl.OpSpawn {
 		return req, false, fmt.Errorf("--model is only for spawn")
@@ -261,11 +264,11 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	return req, asJSON, nil
 }
 
-// parseStageArgs fills req for `ym ctl stage TEXT | --clear [--worktree
-// repo/name]`. Without a worktree the stage is for the session the command runs
-// in, which ym names in YM_AGENT. ym checks the text itself.
-func parseStageArgs(req *ctl.Request, worktree, text string) error {
-	req.Op, req.Worktree, req.Text = ctl.OpStage, worktree, text
+// parseSessionTextArgs fills req for `ym ctl stage|describe TEXT | --clear
+// [--worktree repo/name]`. Without a worktree the text is for the session the
+// command runs in, which ym names in YM_AGENT. ym checks the text itself.
+func parseSessionTextArgs(req *ctl.Request, op ctl.Op, worktree, text string) error {
+	req.Op, req.Worktree, req.Text = op, worktree, text
 	if worktree == "" {
 		req.AgentToken = os.Getenv(session.AgentTokenEnv)
 		if req.AgentToken == "" {
@@ -273,7 +276,7 @@ func parseStageArgs(req *ctl.Request, worktree, text string) error {
 		}
 	}
 	if !req.Clear && strings.TrimSpace(text) == "" {
-		return fmt.Errorf("stage needs text (as arguments, or - for stdin), or --clear")
+		return fmt.Errorf("%s needs text (as arguments, or - for stdin), or --clear", op)
 	}
 
 	return nil
@@ -407,6 +410,9 @@ func formatWorktree(wt ctl.WorktreeInfo) string {
 		}
 		if a.Stage != "" {
 			b.WriteString(" [" + a.Stage + "]")
+		}
+		if a.Description != "" {
+			b.WriteString(fmt.Sprintf(" %q", a.Description))
 		}
 		if a.ContextHint != "" {
 			b.WriteString(fmt.Sprintf(" context=%s(%s)", contextuse.ShortTokens(a.ContextTokens), a.ContextHint))

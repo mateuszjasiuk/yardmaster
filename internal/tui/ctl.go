@@ -107,6 +107,8 @@ func (m Model) handleCtl(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		mm, cmd = m.ctlRemove(p)
 	case ctl.OpStage:
 		mm, cmd = m.ctlStage(p)
+	case ctl.OpDescribe:
+		mm, cmd = m.ctlDescribe(p)
 	case ctl.OpSessionStarted:
 		mm, cmd = m.ctlSessionStarted(p)
 	case ctl.OpFeatureNew:
@@ -194,7 +196,8 @@ func (m Model) ctlAgents(key string) (open bool, agents []ctl.AgentInfo) {
 		info := ctl.AgentInfo{
 			Provider: providerName(provider), Label: s.Title,
 			SessionID: s.SessionID, Pid: pid, Status: st.Status, WaitingFor: st.WaitingFor,
-			Active: i == ws.ActiveAgent, Stage: s.Stage, ContextHint: hint.String(),
+			Active: i == ws.ActiveAgent, Stage: s.Stage, Description: s.Description,
+			ContextHint: hint.String(),
 		}
 		if hint != contextuse.HintNone {
 			info.ContextTokens = reading.Tokens
@@ -728,7 +731,20 @@ func (m Model) handleCtlEnter(msg ctlEnterMsg) (tea.Model, tea.Cmd) {
 // request comes from (its token), or a worktree's active session. It saves the
 // stage with the session, so it is back after a restart.
 func (m Model) ctlStage(p *ctl.Pending) (tea.Model, tea.Cmd) {
-	stage, err := checkStage(p.Req.Text, p.Req.Clear)
+	return m.ctlSessionText(p, "stage", checkStage, func(s *session.Session, stage string) { s.Stage = stage })
+}
+
+// ctlDescribe sets or clears what an agent session says it is about, for the
+// same session and saved the same way as ctlStage.
+func (m Model) ctlDescribe(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	return m.ctlSessionText(p, "description", checkDescription, func(s *session.Session, description string) { s.Description = description })
+}
+
+// ctlSessionText checks the request's text with check, gives it to the
+// session ctlStageTarget picks with set, and saves the session. what names the
+// text in the reply ("stage", "description").
+func (m Model) ctlSessionText(p *ctl.Pending, what string, check func(text string, clear bool) (string, error), set func(*session.Session, string)) (tea.Model, tea.Cmd) {
+	value, err := check(p.Req.Text, p.Req.Clear)
 	if err != nil {
 		p.Fail(err)
 		return m, nil
@@ -740,12 +756,12 @@ func (m Model) ctlStage(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	s.Stage = stage
+	set(s, value)
 	save := m.saveAgents(key)
 
-	msg := fmt.Sprintf("%s's stage is %q", key, stage)
-	if stage == "" {
-		msg = "cleared " + key + "'s stage"
+	msg := fmt.Sprintf("%s's %s is %q", key, what, value)
+	if value == "" {
+		msg = "cleared " + key + "'s " + what
 	}
 	p.Reply(ctl.Response{OK: true, Message: msg})
 
@@ -800,8 +816,9 @@ func (m Model) freeQueueAfterClear(key string, s *session.Session) {
 	}
 }
 
-// ctlStageTarget finds the agent session a stage request is for: the one whose
-// token it carries, else the active agent of the worktree it names.
+// ctlStageTarget finds the agent session a stage or describe request is for:
+// the one whose token it carries, else the active agent of the worktree it
+// names.
 func (m Model) ctlStageTarget(req ctl.Request) (key string, s *session.Session, err error) {
 	if req.AgentToken == "" {
 		s, err = m.ctlActiveAgent(req.Worktree)
@@ -867,24 +884,42 @@ func validSessionID(id string) bool {
 // the session list, which has room for this much.
 const maxStageWidth = 16
 
+// maxDescriptionWidth is how wide a description may be. The deck shows the
+// first columns of it in a box and cuts the rest with "…"; `ym ctl list` shows
+// it whole.
+const maxDescriptionWidth = 60
+
 // checkStage is the stage to keep for text: trimmed, one line and at most
 // maxStageWidth columns wide. clear asks for no stage; text must then be empty.
 func checkStage(text string, clear bool) (string, error) {
-	stage := strings.TrimSpace(text)
+	return checkOneLine("stage", text, clear, maxStageWidth)
+}
+
+// checkDescription is the description to keep for text, like checkStage but
+// up to maxDescriptionWidth columns wide.
+func checkDescription(text string, clear bool) (string, error) {
+	return checkOneLine("description", text, clear, maxDescriptionWidth)
+}
+
+// checkOneLine is text trimmed, when it is one line of at most maxWidth
+// columns. clear asks for no text; text must then be empty. what names the
+// value in the errors ("stage", "description").
+func checkOneLine(what, text string, clear bool, maxWidth int) (string, error) {
+	value := strings.TrimSpace(text)
 	switch {
-	case clear && stage != "":
-		return "", fmt.Errorf("a stage takes text or --clear, not both")
+	case clear && value != "":
+		return "", fmt.Errorf("a %s takes text or --clear, not both", what)
 	case clear:
 		return "", nil
-	case stage == "":
-		return "", fmt.Errorf("a stage needs text, or --clear to remove it")
-	case strings.ContainsFunc(stage, unicode.IsControl):
-		return "", fmt.Errorf("a stage is one line of text")
-	case lipgloss.Width(stage) > maxStageWidth:
-		return "", fmt.Errorf("a stage is at most %d characters, %q has %d", maxStageWidth, stage, lipgloss.Width(stage))
+	case value == "":
+		return "", fmt.Errorf("a %s needs text, or --clear to remove it", what)
+	case strings.ContainsFunc(value, unicode.IsControl):
+		return "", fmt.Errorf("a %s is one line of text", what)
+	case lipgloss.Width(value) > maxWidth:
+		return "", fmt.Errorf("a %s is at most %d characters, %q has %d", what, maxWidth, value, lipgloss.Width(value))
 	}
 
-	return stage, nil
+	return value, nil
 }
 
 func (m Model) ctlInterrupt(p *ctl.Pending) (tea.Model, tea.Cmd) {

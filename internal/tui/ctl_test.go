@@ -390,15 +390,75 @@ func TestCtlStageClears(t *testing.T) {
 	}
 }
 
-func TestRestoredAgentKeepsItsStage(t *testing.T) {
+func TestCheckDescription(t *testing.T) {
+	cases := []struct {
+		text    string
+		clear   bool
+		want    string
+		wantErr bool
+	}{
+		{text: "  API reads in the overtime report ", want: "API reads in the overtime report"},
+		{text: strings.Repeat("x", maxDescriptionWidth), want: strings.Repeat("x", maxDescriptionWidth)},
+		{text: strings.Repeat("x", maxDescriptionWidth+1), wantErr: true},
+		{text: "  ", wantErr: true},
+		{text: "two\nlines", wantErr: true},
+		{clear: true, want: ""},
+		{text: "x", clear: true, wantErr: true},
+	}
+	for _, tc := range cases {
+		got, err := checkDescription(tc.text, tc.clear)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("checkDescription(%q, %v) = %q, %v; want %q, err %v", tc.text, tc.clear, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+func TestCtlDescribeSetsSavesAndClearsADescription(t *testing.T) {
+	ws, _, m := stageModel(t)
+	describe := func(req ctl.Request) ctl.Response {
+		req.Op = ctl.OpDescribe
+		p, ch := pending(req)
+		m.handleCtl(p)
+		return <-ch
+	}
+
+	if resp := describe(ctl.Request{AgentToken: ws.Agents[1].Token, Text: "Deck shows what a session is about"}); !resp.OK {
+		t.Fatalf("a session should describe itself by its token: %+v", resp)
+	}
+	if resp := describe(ctl.Request{Worktree: "r/a", Text: "Overtime report"}); !resp.OK {
+		t.Fatalf("a worktree's description should go to its active session: %+v", resp)
+	}
+	if ws.Agents[0].Description != "Overtime report" || ws.Agents[1].Description != "Deck shows what a session is about" {
+		t.Fatalf("descriptions = %q, %q", ws.Agents[0].Description, ws.Agents[1].Description)
+	}
+	saved, _ := m.savedAgents("r/a")
+	if len(saved) != 2 || saved[0].Description != "Overtime report" || saved[1].Description != "Deck shows what a session is about" {
+		t.Fatalf("the descriptions should be saved with the sessions: %+v", saved)
+	}
+
+	if resp := describe(ctl.Request{Worktree: "r/a", Text: strings.Repeat("x", maxDescriptionWidth+1)}); resp.OK {
+		t.Fatalf("a too long description should be refused: %+v", resp)
+	}
+	if resp := describe(ctl.Request{Worktree: "r/a", Clear: true}); !resp.OK || ws.Agents[0].Description != "" {
+		t.Fatalf("--clear should remove the description: resp %+v, description %q", resp, ws.Agents[0].Description)
+	}
+	if ws.Agents[0].Stage != "" {
+		t.Fatalf("describe should leave the stage alone, got %q", ws.Agents[0].Stage)
+	}
+}
+
+func TestRestoredAgentKeepsItsStageAndDescription(t *testing.T) {
 	m := ctlModel(t)
 	m.ctrl = &Controller{cfg: config.Config{Agent: "cat"}}
-	spec, err := m.restoreAgentSpec(state.AgentState{Provider: agent.Claude, SessionID: "s1", Label: "x", Stage: "QA"}, "")
+	spec, err := m.restoreAgentSpec(state.AgentState{Provider: agent.Claude, SessionID: "s1", Label: "x", Stage: "QA", Description: "Overtime report"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if spec.Stage != "QA" {
 		t.Fatalf("stage = %q, want the saved one", spec.Stage)
+	}
+	if spec.Description != "Overtime report" {
+		t.Fatalf("description = %q, want the saved one", spec.Description)
 	}
 }
 

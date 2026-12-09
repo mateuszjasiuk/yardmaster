@@ -53,6 +53,9 @@ type Session struct {
 	// Stage is what the agent session says it is at ("step 2", "review"); it
 	// sets it with `ym ctl stage`. Empty until then.
 	Stage string
+	// Description says what the agent session is about; it sets it with
+	// `ym ctl describe`. Empty until then.
+	Description string
 	// Token names an agent session to `ym ctl`: the agent finds it in its
 	// AgentTokenEnv environment variable, so a command it runs can say which
 	// session it comes from. Empty for other sessions.
@@ -220,20 +223,21 @@ func StartSpec(spec Spec, dir string, w, h int, dirty func(*Session)) (*Session,
 	}
 
 	s := &Session{
-		Kind:      spec.Kind,
-		Title:     spec.Title,
-		Provider:  spec.Provider,
-		SessionID: spec.SessionID,
-		Stage:     spec.Stage,
-		Token:     token,
-		Events:    spec.Events,
-		cmd:       cmd,
-		pty:       f,
-		emu:       vt.NewSafeEmulator(w, h),
-		dirty:     dirty,
-		companion: spec.Companion,
-		exited:    make(chan struct{}),
-		done:      make(chan struct{}),
+		Kind:        spec.Kind,
+		Title:       spec.Title,
+		Provider:    spec.Provider,
+		SessionID:   spec.SessionID,
+		Stage:       spec.Stage,
+		Description: spec.Description,
+		Token:       token,
+		Events:      spec.Events,
+		cmd:         cmd,
+		pty:         f,
+		emu:         vt.NewSafeEmulator(w, h),
+		dirty:       dirty,
+		companion:   spec.Companion,
+		exited:      make(chan struct{}),
+		done:        make(chan struct{}),
 	}
 	s.cursorVisible.Store(true)
 	s.renderCacheDirty.Store(true) // no cache yet: first Render must serialise

@@ -84,6 +84,9 @@ func TestParseCtlArgsStage(t *testing.T) {
 		{args: []string{"stage"}, wantErr: true},
 		{args: []string{"stage", "review", "--worktree", "a"}, wantErr: true},
 		{args: []string{"send", "r/a", "hi", "--worktree", "r/b"}, wantErr: true},
+		{args: []string{"describe", "Overtime", "report"}, want: ctl.Request{Op: ctl.OpDescribe, AgentToken: "tok", Text: "Overtime report"}},
+		{args: []string{"describe", "--clear", "--worktree", "r/a"}, want: ctl.Request{Op: ctl.OpDescribe, Worktree: "r/a", Clear: true}},
+		{args: []string{"describe"}, wantErr: true},
 	}
 	for _, tc := range cases {
 		got, _, err := parseCtlArgs(tc.args)

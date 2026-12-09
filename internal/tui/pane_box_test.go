@@ -65,7 +65,7 @@ func TestPaneBoxNamesTheAgentSideBySide(t *testing.T) {
 }
 
 func TestRenderPaneBoxCutsALongTitle(t *testing.T) {
-	top := ansi.Strip(strings.Split(renderPaneBox("", "a-very-long-name", "", "", 8, 1, barSep), "\n")[0])
+	top := ansi.Strip(strings.Split(renderPaneBox("", "a-very-long-name", "", "", "", 8, 1, barSep), "\n")[0])
 	if top != "╭─a-ver…─╮" {
 		t.Fatalf("a long title should be cut to fit, got %q", top)
 	}
@@ -118,20 +118,20 @@ func TestPaneBoxesOffKeepsTheLineAndTheDivider(t *testing.T) {
 }
 
 func TestRenderPaneBoxKeepsTheBorderInPlace(t *testing.T) {
-	box := renderPaneBox("\x1b[41mabcdefghij", "", "", "", 4, 1, barSep)
+	box := renderPaneBox("\x1b[41mabcdefghij", "", "", "", "", 4, 1, barSep)
 	row := strings.Split(box, "\n")[1]
 
 	if got := ansi.Strip(row); got != "│abcd│" {
 		t.Fatalf("a line wider than the box should be cut, got %q", got)
 	}
-	short := strings.Split(renderPaneBox("\x1b[41mab", "", "", "", 4, 1, barSep), "\n")[1]
+	short := strings.Split(renderPaneBox("\x1b[41mab", "", "", "", "", 4, 1, barSep), "\n")[1]
 	if !strings.Contains(short, "ab\x1b[m  ") {
 		t.Fatalf("the colour should be reset before the padding, got %q", short)
 	}
 }
 
 func TestPaneBoxShowsTheNoteAfterTheTitle(t *testing.T) {
-	rows := strings.Split(renderPaneBox("", "claude", "1 queued", "", 20, 1, barSep), "\n")
+	rows := strings.Split(renderPaneBox("", "claude", "", "1 queued", "", 20, 1, barSep), "\n")
 	top, bottom := ansi.Strip(rows[0]), ansi.Strip(rows[2])
 	if top != "╭─claude ─ 1 queued ─╮" {
 		t.Fatalf("the note should follow the title in the top border, got %q", top)
@@ -140,8 +140,26 @@ func TestPaneBoxShowsTheNoteAfterTheTitle(t *testing.T) {
 		t.Fatalf("the bottom border should stay plain, got %q", bottom)
 	}
 
-	narrow := ansi.Strip(strings.Split(renderPaneBox("", "claude", "1 queued", "", 8, 1, barSep), "\n")[0])
+	narrow := ansi.Strip(strings.Split(renderPaneBox("", "claude", "", "1 queued", "", 8, 1, barSep), "\n")[0])
 	if ansi.StringWidth(narrow) != 10 {
 		t.Fatalf("a narrow box should keep its width, got %q", narrow)
+	}
+}
+
+func TestPaneBoxShowsTheDescriptionAfterTheTitle(t *testing.T) {
+	top := ansi.Strip(strings.Split(renderPaneBox("", "Golbat", "Overtime report API reads", "", "", 40, 1, barSep), "\n")[0])
+	if top != "╭─Golbat · Overtime report API reads─────╮" {
+		t.Fatalf("the description should follow the title, got %q", top)
+	}
+
+	// The note keeps its room; the description is cut to what is left.
+	top = ansi.Strip(strings.Split(renderPaneBox("", "Golbat", "Overtime report API reads", "1 queued", "", 30, 1, barSep), "\n")[0])
+	if top != "╭─Golbat · Overti… ─ 1 queued ─╮" {
+		t.Fatalf("the description should make room for the note, got %q", top)
+	}
+
+	narrow := ansi.Strip(strings.Split(renderPaneBox("", "Golbat", "Overtime report", "1 queued", "", 12, 1, barSep), "\n")[0])
+	if strings.Contains(narrow, "·") || ansi.StringWidth(narrow) != 14 {
+		t.Fatalf("a narrow box should drop the description and keep its width, got %q", narrow)
 	}
 }

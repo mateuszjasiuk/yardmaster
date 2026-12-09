@@ -3835,6 +3835,7 @@ func (m Model) restoreAgentSpec(a state.AgentState, prompt string) (session.Spec
 	}
 
 	spec.Stage = a.Stage
+	spec.Description = a.Description
 
 	return spec, nil
 }
@@ -3957,6 +3958,7 @@ func (m *Model) persistAgents(key string) {
 		}
 		agents = append(agents, state.AgentState{
 			Provider: normalizedProvider(s.Provider), SessionID: s.SessionID, Label: s.Title, Stage: s.Stage,
+			Description: s.Description,
 		})
 	}
 	m.state.SetAgents(key, agents, active)
