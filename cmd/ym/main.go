@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -888,6 +889,7 @@ func run() error {
 		m = m.EnterSetup(configPath)
 	}
 	p := tea.NewProgram(m)
+	quitOnSignals(p)
 	final, err := p.Run()
 
 	// Bubble Tea turns the kitty keyboard mode off by setting its flags to 0.
@@ -901,4 +903,21 @@ func run() error {
 		fm.FlushState()
 	}
 	return err
+}
+
+// quitOnSignals makes SIGHUP and SIGTERM quit ym the way the quit key does, so
+// the deferred cleanup in run closes every session. Closing the terminal window
+// sends SIGHUP, and Go's default for it is to exit at once: the sessions'
+// programs then keep running, and an nvim server stuck on "Press ENTER" while
+// exiting runs forever. Bubble Tea already quits on SIGTERM but stops catching
+// it when Run returns, so a second SIGTERM would cut the cleanup short. Both
+// signals stay caught until ym exits.
+func quitOnSignals(p *tea.Program) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM)
+	go func() {
+		for range signals {
+			p.Quit()
+		}
+	}()
 }
