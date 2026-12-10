@@ -85,12 +85,18 @@ type Term struct {
 // socket answers.
 func Start(t *testing.T) *Term {
 	t.Helper()
+	return StartWithEditor(t, "/bin/sh")
+}
+
+// StartWithEditor is Start with editor as ym's editor command.
+func StartWithEditor(t *testing.T, editor string) *Term {
+	t.Helper()
 	dirs := makeDirs(t)
 	writeStubs(t, dirs["stubs"])
 	term := &Term{t: t, fakeDir: dirs["fake"], env: testEnv(dirs), exited: make(chan struct{})}
 	term.git(dirs["repos/repo"], "init", "-q", "-b", "main")
 	term.git(dirs["repos/repo"], "commit", "-q", "--allow-empty", "-m", "start")
-	writeConfig(t, dirs)
+	writeConfig(t, dirs, editor)
 
 	term.startYm(dirs)
 	term.WaitUntil("ym's socket answers", func() bool {
@@ -388,12 +394,12 @@ func testEnv(dirs map[string]string) []string {
 	}
 }
 
-// writeConfig writes ym's config: the repos folder, /bin/sh as editor and
-// shell, and the fake as the only agent.
-func writeConfig(t *testing.T, dirs map[string]string) {
+// writeConfig writes ym's config: the repos folder, editor, /bin/sh as shell,
+// and the fake as the only agent.
+func writeConfig(t *testing.T, dirs map[string]string, editor string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dirs["root"], "config.toml"), fmt.Sprintf(`root = %q
-editor = "/bin/sh"
+editor = %q
 shell = "/bin/sh"
 agent_names = ["Alpha"]
 
@@ -409,7 +415,7 @@ pane_boxes = true
 
 [plasma]
 width = 0
-`, filepath.Join(dirs["root"], "repos"), bins.fake), 0o644)
+`, filepath.Join(dirs["root"], "repos"), editor, bins.fake), 0o644)
 }
 
 // startYm runs ym in a pty and feeds its output to the screen.
