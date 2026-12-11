@@ -109,6 +109,7 @@ func (m Model) ctlFeatures() []ctl.FeatureInfo {
 	for _, key := range keys {
 		out = append(out, m.ctlFeature(key))
 	}
+
 	return out
 }
 
