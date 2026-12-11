@@ -295,23 +295,38 @@ func (m Model) overviewFeatureLines(key string, w, h int) []string {
 	return append(lines, footer...)
 }
 
+// The overview's session columns: the sign and a space, then the name and the
+// stage, each followed by a space. The description takes the rest.
+const (
+	overviewSignW  = 2
+	overviewNameW  = 14
+	overviewStageW = 14
+	overviewFixedW = overviewSignW + overviewNameW + 1 + overviewStageW + 1
+)
+
 // overviewSessionLine is one session in w columns: its sign, name, stage,
 // description and PR. A session waiting for the user has its name in bold, and
 // a "›" when it waits by its stage only. A worktree without an agent shows its
 // own name, dim, and "closed" or "no agent".
 func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
-	pr := overviewPR(session)
-	prW := lipgloss.Width(pr)
+	mark := m.sessionPRMark(session.Repo, session.Branch)
+	pr := ""
+	if mark.text != "" {
+		pr = mark.st.Render(mark.text)
+	}
+	room := max(0, w-overviewFixedW-lipgloss.Width(mark.text)-1)
 
 	if len(session.Agents) == 0 {
 		state := "closed"
 		if session.Open {
 			state = "no agent"
 		}
-		name := padTo(dimStyle.Render("–"), 14)
-		stage := padTo(dimStyle.Render(state), 14)
-		rest := truncateTo(session.Name, max(0, w-2-14-1-14-1-prW-1))
-		return "  " + name + " " + stage + " " + dimStyle.Render(rest) + overviewRight(pr, w, 2+14+1+14+1+lipgloss.Width(rest))
+		rest := truncateTo(session.Name, room)
+		line := strings.Repeat(" ", overviewSignW) +
+			padLine(dimStyle.Render("–"), overviewNameW) + " " +
+			padLine(dimStyle.Render(state), overviewStageW) + " " +
+			dimStyle.Render(rest)
+		return line + overviewRight(pr, w, overviewFixedW+lipgloss.Width(rest))
 	}
 
 	agent := session.Agents[0]
@@ -325,20 +340,19 @@ func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
 	if session.WaitsForUser() {
 		nameStyled = boldPurple
 	}
-	name := truncateTo(agent.Label, 12)
+	name := truncateTo(agent.Label, overviewNameW-2)
 	if session.Manager {
 		name += " ★"
 	}
-	stage := truncateTo(agent.Stage, 14)
-	used := 2 + 14 + 1 + 14 + 1
-	description := truncateTo(agent.Description, max(0, w-used-prW-1))
+	stage := truncateTo(agent.Stage, overviewStageW)
+	description := truncateTo(agent.Description, room)
 
-	line := signStyle.Render(padTo(sign, 1)) + " " +
-		padTo(nameStyled.Render(name), 14) + " " +
-		padTo(stageStyle(stage).Render(stage), 14) + " " +
+	line := padLine(signStyle.Render(sign), overviewSignW) +
+		padLine(nameStyled.Render(name), overviewNameW) + " " +
+		padLine(stageStyle(stage).Render(stage), overviewStageW) + " " +
 		nameStyle.Render(description)
 
-	return line + overviewRight(pr, w, used+lipgloss.Width(description))
+	return line + overviewRight(pr, w, overviewFixedW+lipgloss.Width(description))
 }
 
 // overviewSign is an agent's sign on the overview: "!" on a prompt, "✓" for a
@@ -356,24 +370,7 @@ func overviewSign(agent ctl.AgentInfo) (string, lipgloss.Style) {
 		return "›", boldPurple
 	}
 
-	return " ", nameStyle
-}
-
-// overviewPR is a session's PR as the session list shows it: "#142", "#142
-// draft" or "#142 merged", or "" for none.
-func overviewPR(session ctl.WorktreeInfo) string {
-	if session.PR == 0 {
-		return ""
-	}
-	text := fmt.Sprintf("#%d", session.PR)
-	switch session.PRState {
-	case "draft":
-		return dimStyle.Render(text + " draft")
-	case "merged":
-		return liveStyle.Render(text + " merged")
-	}
-
-	return accentStyle.Render(text)
+	return "", nameStyle
 }
 
 // overviewRight puts right at the end of a w-column line whose left part is
@@ -426,11 +423,6 @@ func overviewSelectable(selected bool, line string) string {
 	return "  " + line
 }
 
-// padTo pads a rendered string with spaces to w columns.
-func padTo(s string, w int) string {
-	return s + strings.Repeat(" ", max(0, w-lipgloss.Width(s)))
-}
-
 // fitLines makes lines exactly h rows, each cut and padded to w columns.
 func fitLines(lines []string, w, h int) string {
 	out := make([]string, h)
@@ -442,7 +434,7 @@ func fitLines(lines []string, w, h int) string {
 		if lipgloss.Width(line) > w {
 			line = ansi.Truncate(line, w, "")
 		}
-		out[i] = padTo(line, w)
+		out[i] = padLine(line, w)
 	}
 
 	return strings.Join(out, "\n")

@@ -1,18 +1,14 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
-	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 )
 
@@ -221,26 +217,8 @@ func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
 // readFeatureQuestions fills the overview's open questions from its notes, or
 // says why there are none to read. It reads a file, so it runs off the UI loop.
 func readFeatureQuestions(overview *ctl.FeatureOverview) {
-	if overview.Notes == "" {
-		overview.NotesProblem = "no notes folder (ym ctl feature new … --notes)"
-		return
-	}
-
-	dir, err := config.ExpandTilde(overview.Notes)
-	if err != nil {
-		overview.NotesProblem = err.Error()
-		return
-	}
-
-	found, err := questions.Read(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		overview.NotesProblem = "no " + questions.File + " in " + overview.Notes
-	case err != nil:
-		overview.NotesProblem = err.Error()
-	default:
-		overview.Questions = found
-	}
+	reading := readNotes(overview.Notes, notesReading{})
+	overview.Questions, overview.NotesProblem = reading.questions, reading.problem
 }
 
 // compareWaiting sorts a session waiting for the user before one that isn't.
