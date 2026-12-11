@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,12 +179,20 @@ func TestCtlFeatureShowListsSessionsAndOpenQuestions(t *testing.T) {
 }
 
 func TestSortWaitingFirstKeepsTheOrderWithinEachGroup(t *testing.T) {
-	sessions := []ctl.WorktreeInfo{
-		{Key: "r/lead", Agents: []ctl.AgentInfo{{Status: "busy"}}},
-		{Key: "r/a", Agents: []ctl.AgentInfo{{Status: "idle"}}},
-		{Key: "r/b", Agents: []ctl.AgentInfo{{Stage: "ready"}}},
-		{Key: "r/c"},
-		{Key: "r/d", Agents: []ctl.AgentInfo{{Status: "waiting"}}},
+	// More than 12 sessions: below that Go sorts by insertion, which keeps the
+	// order anyway, so the spec couldn't tell a stable sort from another one.
+	var sessions []ctl.WorktreeInfo
+	var wantWaiting, wantOthers []string
+	for i := range 16 {
+		key := fmt.Sprintf("r/s%02d", i)
+		session := ctl.WorktreeInfo{Key: key, Agents: []ctl.AgentInfo{{Status: "idle"}}}
+		if i%3 == 0 {
+			session.Agents[0].Stage = "ready"
+			wantWaiting = append(wantWaiting, key)
+		} else {
+			wantOthers = append(wantOthers, key)
+		}
+		sessions = append(sessions, session)
 	}
 
 	sortWaitingFirst(sessions)
@@ -192,8 +201,9 @@ func TestSortWaitingFirstKeepsTheOrderWithinEachGroup(t *testing.T) {
 	for _, session := range sessions {
 		keys = append(keys, session.Key)
 	}
-	if got, want := strings.Join(keys, " "), "r/b r/d r/lead r/a r/c"; got != want {
-		t.Fatalf("order = %s, want %s", got, want)
+	want := append(wantWaiting, wantOthers...)
+	if got := strings.Join(keys, " "); got != strings.Join(want, " ") {
+		t.Fatalf("order = %s\nwant    %s", got, strings.Join(want, " "))
 	}
 }
 
