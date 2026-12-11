@@ -250,12 +250,23 @@ func (m Model) overviewFeatureRows() []overviewRow {
 
 	rows := make([]overviewRow, 0, len(keys))
 	for _, key := range keys {
-		f := m.state.Features[key]
-		sessions := 1 + len(f.Worktrees)
+		sessions := m.featureSessionCount(key)
 		rows = append(rows, overviewRow{key: key, text: fmt.Sprintf("⚑ %s  %s", key, pluralize(sessions, "session"))})
 	}
 
 	return rows
+}
+
+// featureSessionCount counts the feature's sessions the way its overview lists
+// them: the manager and the members whose worktrees still exist.
+func (m Model) featureSessionCount(key string) int {
+	info := m.ctlFeature(key)
+	count := len(info.Worktrees)
+	if info.Manager != "" {
+		count++
+	}
+
+	return count
 }
 
 // renderOverview draws the overview in w×h cells: the feature's sessions, those

@@ -150,6 +150,20 @@ func TestOverviewPickStartsNoSecondCheck(t *testing.T) {
 	}
 }
 
+func TestOverviewListCountsOnlyExistingWorktrees(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b", path: "/r/.worktrees/b"}
+	if err := m.state.AddToFeature("r/f", "r/removed"); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ansi.Strip(m.renderOverview(100, 20))
+
+	if !strings.Contains(got, "⚑ r/f  2 sessions") {
+		t.Fatalf("a removed member should not be counted:\n%s", got)
+	}
+}
+
 func TestOverviewWithoutFeatures(t *testing.T) {
 	m := ctlModel(t)
 	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b"}
