@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -49,10 +50,13 @@ func TestOverviewShowsTheSessionsAndTheOpenQuestions(t *testing.T) {
 
 	got := ansi.Strip(m.renderOverview(100, 20))
 
-	for _, want := range []string{"⚑ f · 2 sessions · 1 open question", "closed", "a", "2 R14: ask Tali whether pending leave counts"} {
+	for _, want := range []string{"⚑ f · 2 sessions · 1 open question", "2 R14: ask Tali whether pending leave counts"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("overview should show %q:\n%s", want, got)
 		}
+	}
+	if !regexp.MustCompile(`(?m)– +closed +a +#11 *$`).MatchString(got) {
+		t.Errorf("a has no agent, so its row should say closed, with its PR:\n%s", got)
 	}
 	if lines := strings.Split(got, "\n"); len(lines) != 20 {
 		t.Errorf("the overview should fill its 20 rows, got %d", len(lines))

@@ -207,9 +207,7 @@ func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
 		session.Key = m.ctlShownKey(it)
 		sessions = append(sessions, session)
 	}
-	slices.SortStableFunc(sessions, func(a, b ctl.WorktreeInfo) int {
-		return compareWaiting(a.WaitsForUser(), b.WaitsForUser())
-	})
+	sortWaitingFirst(sessions)
 
 	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions}, nil
 }
@@ -221,12 +219,21 @@ func readFeatureQuestions(overview *ctl.FeatureOverview) {
 	overview.Questions, overview.NotesProblem = reading.questions, reading.problem
 }
 
+// sortWaitingFirst moves the sessions waiting for the user to the front and
+// keeps the order within each group: [manager, a, b waiting] gives
+// [b, manager, a].
+func sortWaitingFirst(sessions []ctl.WorktreeInfo) {
+	slices.SortStableFunc(sessions, func(first, second ctl.WorktreeInfo) int {
+		return compareWaiting(first.WaitsForUser(), second.WaitsForUser())
+	})
+}
+
 // compareWaiting sorts a session waiting for the user before one that isn't.
-func compareWaiting(a, b bool) int {
+func compareWaiting(firstWaits, secondWaits bool) int {
 	switch {
-	case a == b:
+	case firstWaits == secondWaits:
 		return 0
-	case a:
+	case firstWaits:
 		return -1
 	}
 

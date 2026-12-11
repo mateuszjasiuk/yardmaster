@@ -177,6 +177,26 @@ func TestCtlFeatureShowListsSessionsAndOpenQuestions(t *testing.T) {
 	}
 }
 
+func TestSortWaitingFirstKeepsTheOrderWithinEachGroup(t *testing.T) {
+	sessions := []ctl.WorktreeInfo{
+		{Key: "r/lead", Agents: []ctl.AgentInfo{{Status: "busy"}}},
+		{Key: "r/a", Agents: []ctl.AgentInfo{{Status: "idle"}}},
+		{Key: "r/b", Agents: []ctl.AgentInfo{{Stage: "ready"}}},
+		{Key: "r/c"},
+		{Key: "r/d", Agents: []ctl.AgentInfo{{Status: "waiting"}}},
+	}
+
+	sortWaitingFirst(sessions)
+
+	var keys []string
+	for _, session := range sessions {
+		keys = append(keys, session.Key)
+	}
+	if got, want := strings.Join(keys, " "), "r/b r/d r/lead r/a r/c"; got != want {
+		t.Fatalf("order = %s, want %s", got, want)
+	}
+}
+
 func TestCtlFeatureShowSaysWhyThereAreNoQuestions(t *testing.T) {
 	m := featureModel(t)
 	notes := t.TempDir()
