@@ -48,6 +48,7 @@ type ymAction struct {
 var ymActions = []ymAction{
 	{name: "goto_editor", title: "editor view", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenEditor) }},
 	{name: "goto_agent", title: "agent view", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenAgent) }},
+	{name: "goto_overview", title: "feature overview", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenOverview) }},
 	{name: "goto_term", title: "terminal view", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenTerminal) }},
 	{name: "cycle", title: "next view", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.cycleView(true) }},
 	{name: "cycle_back", title: "previous view", stays: true, run: func(m Model) (tea.Model, tea.Cmd) { return m.cycleView(false) }},

@@ -1,0 +1,181 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+)
+
+// overviewModel is featureModel on worktree a's overview, with notes whose
+// decisions.md has one open question.
+func overviewModel(t *testing.T) (Model, string) {
+	t.Helper()
+	m := featureModel(t)
+	notes := t.TempDir()
+	m.state.Features["r/f"].Notes = notes
+	writeDecisions(t, notes, "## Open questions for the user\n- R14: ask Tali whether pending leave counts\n")
+	m.current = &workspaceRef{repo: "r", worktree: "a", key: "r/a", path: "/r/.worktrees/a"}
+	m.screen = screenOverview
+
+	return m, notes
+}
+
+func writeDecisions(t *testing.T, dir, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, questions.File), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readOverviewNotes runs one check of the notes, as the tick would.
+func readOverviewNotes(t *testing.T, m Model) Model {
+	t.Helper()
+	msg := m.readOverviewNotesCmd()().(overviewNotesMsg)
+	mm, _ := m.handleOverviewNotes(msg)
+
+	return mm.(Model)
+}
+
+func TestOverviewShowsTheSessionsAndTheOpenQuestions(t *testing.T) {
+	m, _ := overviewModel(t)
+	m = readOverviewNotes(t, m)
+
+	got := ansi.Strip(m.renderOverview(100, 20))
+
+	for _, want := range []string{"⚑ f · 2 sessions · 1 open question", "closed", "a", "2 R14: ask Tali whether pending leave counts"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("overview should show %q:\n%s", want, got)
+		}
+	}
+	if lines := strings.Split(got, "\n"); len(lines) != 20 {
+		t.Errorf("the overview should fill its 20 rows, got %d", len(lines))
+	}
+}
+
+func TestOverviewSaysWhyThereAreNoQuestions(t *testing.T) {
+	m, notes := overviewModel(t)
+	if err := os.Remove(filepath.Join(notes, questions.File)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ansi.Strip(m.renderOverview(100, 20))
+	if !strings.Contains(got, "reading…") {
+		t.Errorf("before the first read, the overview should say it is reading:\n%s", got)
+	}
+
+	m = readOverviewNotes(t, m)
+	got = ansi.Strip(m.renderOverview(300, 20))
+	if !strings.Contains(got, "no decisions.md in "+notes) {
+		t.Errorf("the overview should say decisions.md is missing:\n%s", got)
+	}
+}
+
+func TestOverviewCountsTheQuestionsThatDontFit(t *testing.T) {
+	m, notes := overviewModel(t)
+	writeDecisions(t, notes, "## Open questions for the user\n- one\n- two\n- three\n- four\n- five\n")
+	m = readOverviewNotes(t, m)
+
+	// 3 header rows, 2 sessions, a blank and the questions' heading leave 3
+	// rows before the 2-row footer.
+	got := ansi.Strip(m.renderOverview(100, 12))
+
+	if !strings.Contains(got, "one") || !strings.Contains(got, "two") || strings.Contains(got, "three") {
+		t.Errorf("two questions should fit:\n%s", got)
+	}
+	if !strings.Contains(got, "… 3 more") {
+		t.Errorf("the last row should count the 3 questions left out:\n%s", got)
+	}
+}
+
+func TestOverviewOutsideAFeatureListsTheFeatures(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b", path: "/r/.worktrees/b"}
+
+	got := ansi.Strip(m.renderOverview(100, 20))
+	if !strings.Contains(got, "Pick one") || !strings.Contains(got, "⚑ r/f  2 sessions") {
+		t.Fatalf("outside a feature the overview should list the features:\n%s", got)
+	}
+
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = mm.(Model)
+	got = ansi.Strip(m.renderOverview(100, 20))
+	if m.overviewPick != "r/f" || !strings.Contains(got, "⚑ f · 2 sessions") {
+		t.Fatalf("enter should show the picked feature, pick %q:\n%s", m.overviewPick, got)
+	}
+}
+
+func TestOverviewWithoutFeatures(t *testing.T) {
+	m := ctlModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b"}
+
+	got := ansi.Strip(m.renderOverview(100, 10))
+
+	if !strings.Contains(got, "No features.") {
+		t.Fatalf("with no features the overview should say so:\n%s", got)
+	}
+}
+
+func TestOverviewCursorStaysOnTheSessions(t *testing.T) {
+	m, _ := overviewModel(t)
+
+	for range 3 {
+		mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
+		m = mm.(Model)
+	}
+	if m.overviewCursor != 1 {
+		t.Fatalf("down should stop on the last of 2 sessions, cursor %d", m.overviewCursor)
+	}
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	if m = mm.(Model); m.overviewCursor != 0 {
+		t.Fatalf("up should move to the first session, cursor %d", m.overviewCursor)
+	}
+}
+
+func TestReadNotesSkipsAnUnchangedFile(t *testing.T) {
+	dir := t.TempDir()
+	writeDecisions(t, dir, "## Open questions for the user\n- first\n")
+
+	first := readNotes(dir, notesReading{})
+	if len(first.questions) != 1 || first.problem != "" {
+		t.Fatalf("first read = %+v", first)
+	}
+
+	writeDecisions(t, dir, "## Open questions for the user\n- first\n- second\n")
+	if err := os.Chtimes(filepath.Join(dir, questions.File), first.modTime, first.modTime); err != nil {
+		t.Fatal(err)
+	}
+	if same := readNotes(dir, first); len(same.questions) != 1 {
+		t.Fatalf("a file with the same change time should not be read again: %+v", same)
+	}
+
+	later := first.modTime.Add(time.Second)
+	if err := os.Chtimes(filepath.Join(dir, questions.File), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if changed := readNotes(dir, first); len(changed.questions) != 2 {
+		t.Fatalf("a changed file should be read again: %+v", changed)
+	}
+}
+
+func TestOverviewChecksStopOffScreen(t *testing.T) {
+	m, _ := overviewModel(t)
+
+	mm, _ := m.Update(struct{}{})
+	m = mm.(Model)
+	if !m.overviewTicking {
+		t.Fatal("on the overview, Update should start the checks of the notes")
+	}
+
+	m.screen = screenEditor
+	mm, cmd := m.handleOverviewTick()
+	if m = mm.(Model); m.overviewTicking || cmd != nil {
+		t.Fatal("off the overview, the checks should stop")
+	}
+}

@@ -167,6 +167,7 @@ cycle_back = "alt+["   # previous session view (wraps)
 goto_editor = "alt+1"  # jump to the editor view
 goto_agent  = "alt+2"  # jump to the agent view
 goto_term   = "alt+3"  # jump to the terminal view
+goto_overview = "ctrl+4" # jump to the feature overview
 picker      = ""       # return to the deck (ctrl+space 1)
 palette     = "alt+a"  # agent board: find, focus, create, restart, or remove agents
 board_new     = "ctrl+e" # in the board: new agent
@@ -233,7 +234,8 @@ type_in_pane = "i" # leave ym mode and type in the pane
 # Keep ym mode open, so you can press them again:
 goto_editor = "2"
 goto_agent  = "3"
-goto_term   = "4"
+goto_overview = "4"
+goto_term   = "5"
 next_worktree = "]"
 prev_worktree = "["
 next_agent  = "."

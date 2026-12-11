@@ -128,7 +128,8 @@ prompt or a question, a finished turn you haven't read (`✓`), or the stage `re
 questions from `decisions.md` in the notes folder, one line each with the line it starts on: every
 bullet under `## Open questions for the user` (up to the next heading), and every bullet that starts
 with `- **Open (` elsewhere. Bullets that start with `(Closed` or with struck-out text (`~~R22~~`)
-are closed and left out. Without a notes folder or a `decisions.md`, it says so instead.
+are closed and left out. Without a notes folder or a `decisions.md`, it says so instead. ym shows
+the same as a view, the feature overview (`ctrl+space 4`, see [usage.md](usage.md)).
 
 To stack a new session's branch with `gh stack`, spawn it on the top branch, then run
 `gh stack add <branch>` from the top branch's worktree. `gh stack` refuses from any other worktree.

@@ -157,6 +157,7 @@ func TestDefaultKeymap(t *testing.T) {
 		"goto_editor":  d.Keys.GotoEditor,
 		"goto_agent":   d.Keys.GotoAgent,
 		"goto_term":    d.Keys.GotoTerm,
+		"goto_over":    d.Keys.GotoOverview,
 		"palette":      d.Keys.Palette,
 		"board_new":    d.Keys.BoardNew,
 		"board_rst":    d.Keys.BoardRestart,
@@ -183,7 +184,7 @@ func TestDefaultKeymap(t *testing.T) {
 	}
 	want := map[string]string{
 		"cycle": "alt+]", "cycle_back": "alt+[",
-		"goto_editor": "alt+1", "goto_agent": "alt+2", "goto_term": "alt+3",
+		"goto_editor": "alt+1", "goto_agent": "alt+2", "goto_term": "alt+3", "goto_over": "ctrl+4",
 		"palette": "alt+a", "global": "alt+g",
 		"board_new": "ctrl+e", "board_rst": "ctrl+r", "board_rm": "ctrl+d", "board_dis": "ctrl+x", "board_up": "ctrl+k", "board_down": "ctrl+j", "prompt": "alt+y", "back": "alt+b",
 		"next_wt": "", "prev_wt": "", "stacks": "", "popup": "", "side_panel": "", "side_by_side": "ctrl+shift+\\",

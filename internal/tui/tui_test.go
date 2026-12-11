@@ -37,8 +37,11 @@ func TestScreenCycle(t *testing.T) {
 	if screenEditor.next() != screenAgent {
 		t.Error("editor should cycle to agent")
 	}
-	if screenAgent.next() != screenTerminal {
-		t.Error("agent should cycle to terminal")
+	if screenAgent.next() != screenOverview {
+		t.Error("agent should cycle to the overview")
+	}
+	if screenOverview.next() != screenTerminal {
+		t.Error("the overview should cycle to terminal")
 	}
 	if screenTerminal.next() != screenEditor {
 		t.Error("terminal should wrap to editor")
@@ -51,14 +54,17 @@ func TestScreenCyclePrev(t *testing.T) {
 	if screenEditor.prev() != screenTerminal {
 		t.Error("editor should wrap back to terminal")
 	}
-	if screenTerminal.prev() != screenAgent {
-		t.Error("terminal should cycle back to agent")
+	if screenTerminal.prev() != screenOverview {
+		t.Error("terminal should cycle back to the overview")
+	}
+	if screenOverview.prev() != screenAgent {
+		t.Error("the overview should cycle back to agent")
 	}
 	if screenAgent.prev() != screenEditor {
 		t.Error("agent should cycle back to editor")
 	}
 	// prev is the inverse of next over the session views.
-	for _, s := range []screen{screenEditor, screenAgent, screenTerminal} {
+	for _, s := range []screen{screenEditor, screenAgent, screenOverview, screenTerminal} {
 		if got := s.next().prev(); got != s {
 			t.Errorf("next then prev from %v = %v, want %v", s, got, s)
 		}
@@ -136,7 +142,7 @@ func TestTabAtMapsIcons(t *testing.T) {
 			}
 		}
 	}
-	want := []screen{screenPicker, screenEditor, screenAgent, screenTerminal}
+	want := []screen{screenPicker, screenEditor, screenAgent, screenOverview, screenTerminal}
 	if len(seen) != len(want) {
 		t.Fatalf("expected tabs %v, got %v", want, seen)
 	}
@@ -2264,8 +2270,8 @@ func TestActivateFlow(t *testing.T) {
 		t.Fatal("manager should track the activated workspace")
 	}
 
-	// Cycle right: editor → agent → terminal → editor.
-	for _, want := range []screen{screenAgent, screenTerminal, screenEditor} {
+	// Cycle right: editor → agent → overview → terminal → editor.
+	for _, want := range []screen{screenAgent, screenOverview, screenTerminal, screenEditor} {
 		mm, _ = m.handleSessionKey(ctrlKey('o'))
 		m = mm.(Model)
 		if m.screen != want {

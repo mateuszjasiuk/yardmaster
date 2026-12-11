@@ -91,8 +91,18 @@ restart the agent. Keys you type into a starting agent wait and are sent once it
 (`3 keys waiting`); `esc` or `ctrl+c` drops them and goes through at once. A
 program that exits before it draws anything leaves a red `claude exited before it started`.
 
-- `alt+]` / `alt+[` cycle the views (nvim → agent → terminal → nvim), and `alt+1` / `alt+2` /
-  `alt+3` jump straight to one.
+- `alt+]` / `alt+[` cycle the views (nvim → agent → feature overview → terminal → nvim), and
+  `alt+1` / `alt+2` / `ctrl+4` / `alt+3` jump straight to one.
+- **Feature overview:** `ctrl+space 4` (or `ctrl+4`) shows the current worktree's feature (see
+  [ctl.md](ctl.md#feature-managers)) across the whole width: one row per session with its sign,
+  name (the manager marked `★`), stage, description and PR. Sessions waiting for you come first,
+  their names in bold: `!` a prompt or a question, `✓` a finished turn you haven't read, and `›` a
+  stage that hands over to you (`ready`, `waiting`, `manual flows`). Below them are the open
+  questions from `decisions.md` in the feature's notes folder, with the line each starts on; they
+  are read again within 2 s of a change to the file. `↑` / `↓` (or `k` / `j`) select a session
+  and `enter` opens its agent. In a worktree that belongs to no feature, the overview lists the
+  features and `enter` shows one. `ctrl+4` needs a terminal that reports it as its own key (the
+  kitty keyboard protocol); without it, use `ctrl+space 4`.
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
   opened worktree, so it toggles between the deck and your latest work.
 - **Terminal panes:** `alt+v` / `alt+s` split right / below, `alt+z` zooms, `alt+x` closes,
@@ -193,7 +203,7 @@ focused pane's bottom border, and the pane hides its cursor. After a
 second without a key, a box over the bottom of the pane lists the letters
 (`[leader] letter_box = false` turns it off; `?` help lists them too).
 
-- **Move letters keep ym mode on**, so you can press them again: `2` / `3` / `4` views, `]` / `[`
+- **Move letters keep ym mode on**, so you can press them again: `2` / `3` / `4` / `5` views, `]` / `[`
   worktrees, `.` / `,` agents, `h/j/k/l` pane focus (side by side, `h` / `l` move between nvim and
   the agent), `n` the agent that needs you.
 - **Open letters run and leave ym mode:** `b` back, `a` agent board, `p` or `space` command palette,
@@ -252,7 +262,7 @@ column. An empty first column means the action has no chord by default.
 | Key | ym mode | What it does |
 |---|---|---|
 | | `1` | deck (from the deck: latest worktree) |
-| `alt+1` / `alt+2` / `alt+3` | `2` / `3` / `4` | nvim / agent / terminal view |
+| `alt+1` / `alt+2` / `ctrl+4` / `alt+3` | `2` / `3` / `4` / `5` | nvim / agent / feature overview / terminal view |
 | `alt+]` / `alt+[` | | next / previous view |
 | `ctrl+shift+\` | `\|` | nvim and the agent side by side |
 | | `w` | session list |

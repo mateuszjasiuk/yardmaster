@@ -159,6 +159,9 @@ func (m Model) View() tea.View {
 		body = m.renderGhStackPopup(h - m.barHeight())
 	case m.screen == screenPicker:
 		body = m.renderDeck(h - m.barHeight())
+	case m.screen == screenOverview && m.current != nil:
+		sw, sh := m.sessionSize()
+		body = m.appendSessionFooter(m.renderOverview(sw, sh))
 	case m.screen == screenTerminal && m.current != nil && m.current.ws != nil:
 		sw, sh := m.sessionSize()
 		body = m.appendSessionFooter(m.renderTermPanes(sw, sh))
@@ -204,6 +207,8 @@ func (m Model) destinationGlyph(s screen) string {
 			return "edit"
 		case screenAgent:
 			return "agent"
+		case screenOverview:
+			return "feat"
 		default:
 			return "term"
 		}
@@ -216,6 +221,8 @@ func (m Model) destinationGlyph(s screen) string {
 			return "E"
 		case screenAgent:
 			return "A"
+		case screenOverview:
+			return "F"
 		default:
 			return "T"
 		}
@@ -227,6 +234,8 @@ func (m Model) destinationGlyph(s screen) string {
 		return iconEditor
 	case screenAgent:
 		return iconAgent
+	case screenOverview:
+		return iconOverview
 	default:
 		return iconTerm
 	}
@@ -245,11 +254,12 @@ func (m Model) paneGridGlyph() string {
 
 // Tab glyphs (Nerd Font). Kept as named consts so they're easy to swap.
 const (
-	iconDeck   = "\U0000EDA7" // fa-seedling (U+EDA7) — the deck: a grove of worktrees
-	iconEditor = ""          // fa-code (U+F121)     — nvim
-	iconAgent  = "󰚩"          // md-robot (U+F06A9)   — claude
-	iconTerm   = ""          // fa-terminal (U+F120) — term
-	iconPanes  = "\U0000F009" // fa-th-large (U+F009) — the split-pane grid
+	iconDeck     = "\U0000EDA7" // fa-seedling (U+EDA7) — the deck: a grove of worktrees
+	iconEditor   = ""          // fa-code (U+F121)     — nvim
+	iconAgent    = "󰚩"          // md-robot (U+F06A9)   — claude
+	iconTerm     = ""          // fa-terminal (U+F120) — term
+	iconOverview = "\U000F056E" // md-view_dashboard (U+F056E) — feature overview
+	iconPanes    = "\U0000F009" // fa-th-large (U+F009) — the split-pane grid
 	// Zoom toggle shown at the tail of the pane indicator (clickable): diagonal
 	// arrows expanding out to maximize the active pane, collapsing in to restore
 	// the split. Material Design Icons range — the classic Font Awesome
@@ -593,6 +603,7 @@ func (m Model) barZones() []barZone {
 		{screenPicker, ym},
 		{screenEditor, glyph(m.destinationGlyph(screenEditor), boldAccent, m.screen == screenEditor || joined, has)},
 		{screenAgent, agent},
+		{screenOverview, glyph(m.destinationGlyph(screenOverview), boldAccent, m.screen == screenOverview, has)},
 		{screenTerminal, glyph(m.destinationGlyph(screenTerminal), boldAccent, m.screen == screenTerminal, has)},
 	}
 	// On narrow terminals, optional inactive destinations yield before the
@@ -2143,7 +2154,7 @@ func (m Model) renderHelp(h int) string {
 		repoHdrStyle.Render("  Session"),
 		m.helpColumnsHeader(),
 		actionRow("cycle view (next / prev)", "cycle", "cycle_back"),
-		actionRow("go to editor / agent / term", "goto_editor", "goto_agent", "goto_term"),
+		actionRow("go to editor / agent / overview / term", "goto_editor", "goto_agent", "goto_overview", "goto_term"),
 		actionRow("back to the deck", "picker"),
 		actionRow("return to previous location", "back"),
 		actionRow("open home workspace (~)", "global_config"),
@@ -2225,6 +2236,7 @@ func (m Model) navigationLegend() string {
 		m.destinationGlyph(screenPicker) + " deck",
 		m.destinationGlyph(screenEditor) + " editor",
 		m.destinationGlyph(screenAgent) + " agent",
+		m.destinationGlyph(screenOverview) + " feature overview",
 		m.destinationGlyph(screenTerminal) + " terminal",
 	}
 	return helpStyle.Render(strings.Join(parts, " · "))
