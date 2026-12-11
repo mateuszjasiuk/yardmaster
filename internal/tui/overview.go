@@ -147,7 +147,7 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		m.overviewCursor = max(0, min(m.overviewCursor, len(rows)-1)-1)
 	case "down", "j":
-		m.overviewCursor = min(len(rows)-1, m.overviewCursor+1)
+		m.overviewCursor = max(0, min(len(rows)-1, m.overviewCursor+1))
 	case "enter":
 		return m.openOverviewRow(rows)
 	}
@@ -161,7 +161,7 @@ func (m Model) openOverviewRow(rows []overviewRow) (tea.Model, tea.Cmd) {
 	if len(rows) == 0 {
 		return m, nil
 	}
-	row := rows[min(m.overviewCursor, len(rows)-1)]
+	row := rows[max(0, min(m.overviewCursor, len(rows)-1))]
 
 	if m.overviewFeature() == "" {
 		m.overviewPick = row.key

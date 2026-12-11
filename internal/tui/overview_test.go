@@ -138,6 +138,26 @@ func TestOverviewCursorStaysOnTheSessions(t *testing.T) {
 	}
 }
 
+func TestOverviewCursorStaysAtZeroWithNoRows(t *testing.T) {
+	m := ctlModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b"}
+	m.screen = screenOverview
+
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = mm.(Model)
+	if m.overviewCursor != 0 {
+		t.Fatalf("down with no features should keep the cursor at 0, got %d", m.overviewCursor)
+	}
+
+	if err := m.state.NewFeature("r/f", "r/a", ""); err != nil {
+		t.Fatal(err)
+	}
+	mm, _ = m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m = mm.(Model); m.overviewPick != "r/f" {
+		t.Fatalf("enter should pick the feature added later, pick %q", m.overviewPick)
+	}
+}
+
 func TestReadNotesSkipsAnUnchangedFile(t *testing.T) {
 	dir := t.TempDir()
 	writeDecisions(t, dir, "## Open questions for the user\n- first\n")
