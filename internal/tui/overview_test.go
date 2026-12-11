@@ -111,6 +111,41 @@ func TestOverviewOutsideAFeatureListsTheFeatures(t *testing.T) {
 	}
 }
 
+func TestOverviewPickBelongsToItsWorktree(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b", path: "/r/.worktrees/b"}
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = mm.(Model)
+
+	m.current = &workspaceRef{repo: "r", worktree: "x", key: "r/x"}
+	if got := ansi.Strip(m.renderOverview(100, 20)); !strings.Contains(got, "Pick one") {
+		t.Fatalf("another worktree in no feature should list the features again:\n%s", got)
+	}
+
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b", path: "/r/.worktrees/b"}
+	got := ansi.Strip(m.renderOverview(100, 20))
+	if !strings.Contains(got, "⚑ f") || !strings.Contains(got, "esc back to the list") {
+		t.Fatalf("back in b, the picked feature should show, with the way back:\n%s", got)
+	}
+
+	mm, _ = m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = mm.(Model)
+	if got := ansi.Strip(m.renderOverview(100, 20)); !strings.Contains(got, "Pick one") {
+		t.Fatalf("esc should go back to the list:\n%s", got)
+	}
+}
+
+func TestOverviewPickStartsNoSecondCheck(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b", path: "/r/.worktrees/b"}
+
+	_, cmd := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if cmd != nil {
+		t.Fatal("picking a feature should leave the notes to the check that already runs")
+	}
+}
+
 func TestOverviewWithoutFeatures(t *testing.T) {
 	m := ctlModel(t)
 	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b"}

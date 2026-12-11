@@ -80,21 +80,30 @@ func readNotes(dir string, last notesReading) notesReading {
 }
 
 // overviewFeature is the feature the overview shows: the current worktree's,
-// else the one picked from the list. "" means neither, so it lists the features.
+// else the one picked from the list in this worktree. "" means neither, so it
+// lists the features.
 func (m Model) overviewFeature() string {
-	if m.state == nil {
+	if m.state == nil || m.current == nil {
 		return ""
 	}
-	if m.current != nil {
-		if key, ok := m.state.FeatureOf(m.current.key); ok {
-			return key
-		}
-	}
-	if _, ok := m.state.Features[m.overviewPick]; ok {
-		return m.overviewPick
+	if key, ok := m.state.FeatureOf(m.current.key); ok {
+		return key
 	}
 
-	return ""
+	return m.overviewPicked()
+}
+
+// overviewPicked is the feature picked from the list in the current worktree,
+// or "" when none was, or it has since been dropped.
+func (m Model) overviewPicked() string {
+	if m.overviewPickIn != m.current.key {
+		return ""
+	}
+	if _, ok := m.state.Features[m.overviewPick]; !ok {
+		return ""
+	}
+
+	return m.overviewPick
 }
 
 // overviewNotesDir is the notes folder of the feature on the overview.
@@ -140,9 +149,16 @@ func (m Model) handleOverviewTick() (tea.Model, tea.Cmd) {
 }
 
 // handleOverviewKey moves the selection with ↑/↓ (or k/j) and opens the
-// selected row with enter: a session's agent, or a feature from the list.
-// Other keys do nothing here.
+// selected row with enter: a session's agent, or a feature from the list. esc
+// goes back from a picked feature to the list. Other keys do nothing here.
 func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.current == nil {
+		return m, nil
+	}
+	if msg.String() == "esc" && m.overviewPicked() != "" {
+		m.overviewPick, m.overviewPickIn = "", ""
+		return m, nil
+	}
 	rows := m.overviewRows()
 	if len(rows) == 0 {
 		return m, nil
@@ -164,9 +180,12 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // openOverviewRow opens a row: in the feature list it shows that feature, and
 // on a session it goes to that worktree's agent.
 func (m Model) openOverviewRow(row overviewRow) (tea.Model, tea.Cmd) {
+	// The check of the notes that is already running reads the picked
+	// feature's notes within overviewNotesEvery; a read here would start a
+	// second loop of checks.
 	if m.overviewFeature() == "" {
-		m.overviewPick = row.key
-		return m, m.readOverviewNotesCmd()
+		m.overviewPick, m.overviewPickIn = row.key, m.current.key
+		return m, nil
 	}
 
 	it, err := m.ctlLookup(row.key)
@@ -302,7 +321,11 @@ func (m Model) overviewFeatureLines(key string, w, h int) []string {
 	}
 
 	lines = append(lines, "", "  "+headerStyle.Render("Open questions")+countStyle.Render(" · "+questions.File))
-	footer := []string{"", "  " + helpStyle.Render("↑↓ move · enter open the session")}
+	hint := "↑↓ move · enter open the session"
+	if m.overviewPicked() != "" {
+		hint += " · esc back to the list"
+	}
+	footer := []string{"", "  " + helpStyle.Render(hint)}
 	room := h - len(lines) - len(footer)
 	lines = append(lines, overviewQuestionLines(reading, read, w, room)...)
 

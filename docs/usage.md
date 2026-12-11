@@ -101,7 +101,8 @@ program that exits before it draws anything leaves a red `claude exited before i
   questions from `decisions.md` in the feature's notes folder, with the line each starts on; they
   are read again within 2 s of a change to the file. `↑` / `↓` (or `k` / `j`) select a session
   and `enter` opens its agent. In a worktree that belongs to no feature, the overview lists the
-  features and `enter` shows one. `ctrl+4` needs a terminal that reports it as its own key (the
+  features and `enter` shows one; ym remembers the pick for that worktree only, and `esc` goes
+  back to the list. `ctrl+4` needs a terminal that reports it as its own key (the
   kitty keyboard protocol); without it, use `ctrl+space 4`.
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
   opened worktree, so it toggles between the deck and your latest work.
