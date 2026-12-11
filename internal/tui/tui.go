@@ -1476,13 +1476,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Same one-timer discipline for the loading spinners: arming here
 		// rather than where loading starts is what keeps two loadings from
 		// running two ticks.
-		if !model.overviewTicking && model.screen == screenOverview {
-			model.overviewTicking = true
-			cmd = tea.Batch(cmd, model.readOverviewNotesCmd())
-		}
 		if !model.loadingTicking && model.loading() {
 			model.loadingTicking = true
 			cmd = tea.Batch(cmd, scheduleLoadingTick())
+		}
+		// And for the overview's checks of the notes, which run only while it
+		// is on screen.
+		if !model.overviewTicking && model.screen == screenOverview {
+			model.overviewTicking = true
+			cmd = tea.Batch(cmd, model.readOverviewNotesCmd())
 		}
 		return model, cmd
 	}
