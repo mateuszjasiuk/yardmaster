@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -143,29 +144,28 @@ func (m Model) handleOverviewTick() (tea.Model, tea.Cmd) {
 // Other keys do nothing here.
 func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.overviewRows()
+	if len(rows) == 0 {
+		return m, nil
+	}
+	selected := overviewSelectedIndex(rows, m.overviewSelected)
+
 	switch msg.String() {
 	case "up", "k":
-		m.overviewCursor = max(0, min(m.overviewCursor, len(rows)-1)-1)
+		m.overviewSelected = rows[max(0, selected-1)].key
 	case "down", "j":
-		m.overviewCursor = max(0, min(len(rows)-1, m.overviewCursor+1))
+		m.overviewSelected = rows[min(len(rows)-1, selected+1)].key
 	case "enter":
-		return m.openOverviewRow(rows)
+		return m.openOverviewRow(rows[selected])
 	}
 
 	return m, nil
 }
 
-// openOverviewRow opens the selected row: in the feature list it shows that
-// feature, and on a session it goes to that worktree's agent.
-func (m Model) openOverviewRow(rows []overviewRow) (tea.Model, tea.Cmd) {
-	if len(rows) == 0 {
-		return m, nil
-	}
-	row := rows[max(0, min(m.overviewCursor, len(rows)-1))]
-
+// openOverviewRow opens a row: in the feature list it shows that feature, and
+// on a session it goes to that worktree's agent.
+func (m Model) openOverviewRow(row overviewRow) (tea.Model, tea.Cmd) {
 	if m.overviewFeature() == "" {
 		m.overviewPick = row.key
-		m.overviewCursor = 0
 		return m, m.readOverviewNotesCmd()
 	}
 
@@ -195,12 +195,26 @@ func (m Model) overviewRows() []overviewRow {
 	if err != nil {
 		return nil
 	}
-	var rows []overviewRow
+
+	return m.overviewSessionRows(overview)
+}
+
+// overviewSessionRows are a feature's sessions as rows, by worktree key.
+func (m Model) overviewSessionRows(overview ctl.FeatureOverview) []overviewRow {
+	rows := make([]overviewRow, 0, len(overview.Sessions))
 	for _, session := range overview.Sessions {
 		rows = append(rows, overviewRow{key: m.ctlKey(session.Key)})
 	}
 
 	return rows
+}
+
+// overviewSelectedIndex is the row whose key is selected, or the first row
+// when that key is no longer listed.
+func overviewSelectedIndex(rows []overviewRow, selected string) int {
+	index := slices.IndexFunc(rows, func(row overviewRow) bool { return row.key == selected })
+
+	return max(0, index)
 }
 
 // overviewFeatureRows lists every feature, by key, for the overview to pick
@@ -248,9 +262,9 @@ func (m Model) overviewPickLines(w int) []string {
 	}
 
 	lines := []string{"", "  " + headerStyle.Render("This worktree is in no feature. Pick one:"), ""}
-	cursor := min(m.overviewCursor, len(rows)-1)
+	selected := overviewSelectedIndex(rows, m.overviewSelected)
 	for i, row := range rows {
-		lines = append(lines, overviewSelectable(i == cursor, nameStyle.Render(truncateTo(row.text, w-3))))
+		lines = append(lines, overviewSelectable(i == selected, nameStyle.Render(truncateTo(row.text, w-3))))
 	}
 	lines = append(lines, "", "  "+helpStyle.Render("↑↓ move · enter show"))
 
@@ -282,9 +296,9 @@ func (m Model) overviewFeatureLines(key string, w, h int) []string {
 	}
 	lines := []string{"", "  " + headerStyle.Render(header) + countStyle.Render(counts), ""}
 
-	cursor := min(m.overviewCursor, len(overview.Sessions)-1)
+	selected := overviewSelectedIndex(m.overviewSessionRows(overview), m.overviewSelected)
 	for i, session := range overview.Sessions {
-		lines = append(lines, overviewSelectable(i == cursor, m.overviewSessionLine(session, w-3)))
+		lines = append(lines, overviewSelectable(i == selected, m.overviewSessionLine(session, w-3)))
 	}
 
 	lines = append(lines, "", "  "+headerStyle.Render("Open questions")+countStyle.Render(" · "+questions.File))

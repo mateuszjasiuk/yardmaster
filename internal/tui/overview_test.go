@@ -122,37 +122,50 @@ func TestOverviewWithoutFeatures(t *testing.T) {
 	}
 }
 
-func TestOverviewCursorStaysOnTheSessions(t *testing.T) {
+func TestOverviewSelectionMovesOverTheSessions(t *testing.T) {
 	m, _ := overviewModel(t)
 
 	for range 3 {
 		mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
 		m = mm.(Model)
 	}
-	if m.overviewCursor != 1 {
-		t.Fatalf("down should stop on the last of 2 sessions, cursor %d", m.overviewCursor)
+	if m.overviewSelected != "r/a" {
+		t.Fatalf("down should stop on the last session, a, got %q", m.overviewSelected)
 	}
 	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyUp})
-	if m = mm.(Model); m.overviewCursor != 0 {
-		t.Fatalf("up should move to the first session, cursor %d", m.overviewCursor)
+	if m = mm.(Model); m.overviewSelected != "r/(main)" {
+		t.Fatalf("up should move to the manager, got %q", m.overviewSelected)
 	}
 }
 
-func TestOverviewCursorStaysAtZeroWithNoRows(t *testing.T) {
+func TestOverviewSelectionFollowsTheSessionWhenTheOrderChanges(t *testing.T) {
+	rows := []overviewRow{{key: "r/c"}, {key: "r/a"}, {key: "r/b"}}
+
+	if got := overviewSelectedIndex(rows, "r/a"); got != 1 {
+		t.Fatalf("a moved to row 1, the selection should follow it, got %d", got)
+	}
+	if got := overviewSelectedIndex(rows, "r/gone"); got != 0 {
+		t.Fatalf("a session no longer listed should select the first row, got %d", got)
+	}
+}
+
+func TestOverviewEnterWithNoFeaturesDoesNothing(t *testing.T) {
 	m := ctlModel(t)
 	m.current = &workspaceRef{repo: "r", worktree: "b", key: "r/b"}
 	m.screen = screenOverview
 
-	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyDown})
-	m = mm.(Model)
-	if m.overviewCursor != 0 {
-		t.Fatalf("down with no features should keep the cursor at 0, got %d", m.overviewCursor)
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyDown}, {Code: tea.KeyEnter}} {
+		mm, _ := m.handleOverviewKey(key)
+		m = mm.(Model)
+	}
+	if m.overviewPick != "" || m.overviewSelected != "" {
+		t.Fatalf("with no features nothing should be picked or selected: pick %q, selected %q", m.overviewPick, m.overviewSelected)
 	}
 
 	if err := m.state.NewFeature("r/f", "r/a", ""); err != nil {
 		t.Fatal(err)
 	}
-	mm, _ = m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m = mm.(Model); m.overviewPick != "r/f" {
 		t.Fatalf("enter should pick the feature added later, pick %q", m.overviewPick)
 	}

@@ -583,11 +583,13 @@ type Model struct {
 	// feature's notes folder, by its path; overviewTicking is true while a
 	// check is pending, which happens only while the overview is on screen.
 	// overviewPick is the feature picked from the list when the current
-	// worktree is in none, and overviewCursor the selected row.
-	overviewNotes   map[string]notesReading
-	overviewTicking bool
-	overviewPick    string
-	overviewCursor  int
+	// worktree is in none. overviewSelected is the key of the selected row (a
+	// session's worktree, or a feature in the list), so the selection stays on
+	// it when a session moves up because it now waits for the user.
+	overviewNotes    map[string]notesReading
+	overviewTicking  bool
+	overviewPick     string
+	overviewSelected string
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist
