@@ -94,9 +94,13 @@ func (m Model) overviewFeature() string {
 }
 
 // overviewPicked is the feature picked from the list in the current worktree,
-// or "" when none was, or it has since been dropped.
+// or "" when none was, it has since been dropped, or the worktree has since
+// joined a feature of its own.
 func (m Model) overviewPicked() string {
 	if m.overviewPickIn != m.current.key {
+		return ""
+	}
+	if _, inFeature := m.state.FeatureOf(m.current.key); inFeature {
 		return ""
 	}
 	if _, ok := m.state.Features[m.overviewPick]; !ok {
