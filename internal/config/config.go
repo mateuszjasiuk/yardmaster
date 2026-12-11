@@ -618,7 +618,7 @@ func (c Config) WorktreeFilesFor(repoName string) WorktreeFiles {
 // ResolveRoot expands ~ and makes root absolute, returning an error if it
 // doesn't point to an existing directory.
 func ResolveRoot(root string) (string, error) {
-	expanded, err := expandTilde(root)
+	expanded, err := ExpandTilde(root)
 	if err != nil {
 		return "", err
 	}
@@ -895,7 +895,10 @@ func pathWithin(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-func expandTilde(path string) (string, error) {
+// ExpandTilde returns path with a leading "~" or "~/" replaced by the home
+// directory: "~/notae/f" gives "/Users/me/notae/f". Other paths come back as
+// they are.
+func ExpandTilde(path string) (string, error) {
 	if path == "~" || len(path) >= 2 && path[:2] == "~/" {
 		home, err := os.UserHomeDir()
 		if err != nil {

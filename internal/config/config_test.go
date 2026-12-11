@@ -389,15 +389,15 @@ func TestExpandTilde(t *testing.T) {
 	if err != nil {
 		t.Skip("no home dir")
 	}
-	got, err := expandTilde("~/repos")
+	got, err := ExpandTilde("~/repos")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(home, "repos"); got != want {
-		t.Fatalf("expandTilde = %q, want %q", got, want)
+		t.Fatalf("ExpandTilde = %q, want %q", got, want)
 	}
-	if got, _ := expandTilde("/abs/path"); got != "/abs/path" {
-		t.Fatalf("expandTilde left absolute path alone: %q", got)
+	if got, _ := ExpandTilde("/abs/path"); got != "/abs/path" {
+		t.Fatalf("ExpandTilde left absolute path alone: %q", got)
 	}
 }
 

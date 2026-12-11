@@ -119,6 +119,8 @@ func (m Model) handleCtl(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Reply(ctl.Response{OK: true, Features: m.ctlFeatures()})
 	case ctl.OpFeatureDrop:
 		mm, cmd = m.ctlFeatureDrop(p)
+	case ctl.OpFeatureShow:
+		mm, cmd = m.ctlFeatureShow(p)
 	default:
 		p.Fail(fmt.Errorf("unknown operation %q", p.Req.Op))
 	}
@@ -196,6 +198,7 @@ func (m Model) ctlAgents(key string) (open bool, agents []ctl.AgentInfo) {
 		info := ctl.AgentInfo{
 			Provider: providerName(provider), Label: s.Title,
 			SessionID: s.SessionID, Pid: pid, Status: st.Status, WaitingFor: st.WaitingFor,
+			Unread: m.agentAttn(pid) == attnDone,
 			Active: i == ws.ActiveAgent, Stage: s.Stage, Description: s.Description,
 			ContextHint: hint.String(),
 		}

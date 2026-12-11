@@ -159,3 +159,28 @@ func TestCloseUnblocksPending(t *testing.T) {
 		t.Fatal("client hung after server close")
 	}
 }
+
+func TestWaitsForUser(t *testing.T) {
+	cases := []struct {
+		agent AgentInfo
+		want  bool
+	}{
+		{AgentInfo{Status: "waiting"}, true},
+		{AgentInfo{Status: "idle", Unread: true}, true},
+		{AgentInfo{Status: "idle", Stage: "ready"}, true},
+		{AgentInfo{Status: "idle", Stage: "Manual flows"}, true},
+		{AgentInfo{Status: "idle", Stage: "waiting"}, true},
+		{AgentInfo{Status: "busy", Stage: "step 2"}, false},
+		{AgentInfo{Status: "idle"}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.agent.WaitsForUser(); got != tc.want {
+			t.Errorf("%+v: WaitsForUser = %v, want %v", tc.agent, got, tc.want)
+		}
+	}
+
+	worktree := WorktreeInfo{Agents: []AgentInfo{{Status: "busy"}, {Status: "waiting"}}}
+	if !worktree.WaitsForUser() {
+		t.Error("a worktree with one waiting agent waits for the user")
+	}
+}

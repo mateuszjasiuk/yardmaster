@@ -4,6 +4,13 @@
 // JSON request per connection and reads one JSON response.
 package ctl
 
+import (
+	"slices"
+	"strings"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+)
+
 // Op names a request. Each maps to one `ym ctl` subcommand.
 type Op string
 
@@ -27,6 +34,7 @@ const (
 	OpFeatureAdd  Op = "feature-add"
 	OpFeatureList Op = "feature-list"
 	OpFeatureDrop Op = "feature-drop"
+	OpFeatureShow Op = "feature-show"
 )
 
 // Request is one command for the running ym. Worktree is the "repo/name" key
@@ -78,6 +86,22 @@ type Response struct {
 	Worktrees []WorktreeInfo `json:"worktrees,omitempty"`
 	Summary   *Summary       `json:"summary,omitempty"`
 	Features  []FeatureInfo  `json:"features,omitempty"`
+	// Overview is the answer to feature-show.
+	Overview *FeatureOverview `json:"overview,omitempty"`
+}
+
+// FeatureOverview is one feature at a glance: its sessions, those waiting for
+// the user first, and what its notes leave open for the user.
+type FeatureOverview struct {
+	FeatureInfo
+	// Sessions are the manager's and the members' worktrees, those with an
+	// agent waiting for the user first, then the manager, then the members.
+	Sessions []WorktreeInfo `json:"sessions,omitempty"`
+	// Questions come from decisions.md in the notes folder. NotesProblem says
+	// why there are none to read: no notes folder, no decisions.md, or the
+	// error reading it. Empty with no questions means nothing is open.
+	Questions    []questions.Question `json:"questions,omitempty"`
+	NotesProblem string               `json:"notes_problem,omitempty"`
 }
 
 // WorktreeInfo is one worktree as the deck sees it, plus its hosted agents.
@@ -153,7 +177,10 @@ type AgentInfo struct {
 	// Status is "busy", "idle", "waiting", or "" when ym has no reading yet.
 	Status     string `json:"status,omitempty"`
 	WaitingFor string `json:"waiting_for,omitempty"`
-	Active     bool   `json:"active"`
+	// Unread reports a turn that finished while the user wasn't looking (the
+	// session list's ✓).
+	Unread bool `json:"unread,omitempty"`
+	Active bool `json:"active"`
 	// Stage is what the session says it is at, set with `ym ctl stage`.
 	Stage string `json:"stage,omitempty"`
 	// Description says what the session is about, set with `ym ctl describe`.
@@ -164,6 +191,26 @@ type AgentInfo struct {
 	// ContextTokens is that context's size, set only with a hint.
 	ContextHint   string `json:"context_hint,omitempty"`
 	ContextTokens int    `json:"context_tokens,omitempty"`
+}
+
+// WaitsForUser reports a worktree with an agent waiting for the user.
+func (w WorktreeInfo) WaitsForUser() bool {
+	return slices.ContainsFunc(w.Agents, AgentInfo.WaitsForUser)
+}
+
+// WaitsForUser reports a session the user should look at: a prompt or
+// question, a finished turn not yet read, or a stage that hands over to the
+// user ("ready", "waiting", "manual flows").
+func (a AgentInfo) WaitsForUser() bool {
+	if a.Status == "waiting" || a.Unread {
+		return true
+	}
+	switch strings.ToLower(a.Stage) {
+	case "ready", "waiting", "manual flows":
+		return true
+	}
+
+	return false
 }
 
 // Summary is the cheap view of one worktree's work: what git knows, plus the
