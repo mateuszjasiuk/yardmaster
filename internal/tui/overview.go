@@ -54,7 +54,7 @@ type overviewRow struct {
 // It reads files, so it runs off the UI loop.
 func readNotes(dir string, last notesReading) notesReading {
 	if dir == "" {
-		return notesReading{problem: "no notes folder (ym ctl feature new … --notes)"}
+		return notesReading{problem: "no notes folder: the feature was started without --notes (feature drop, then feature new … --notes)"}
 	}
 	expanded, err := config.ExpandTilde(dir)
 	if err != nil {
