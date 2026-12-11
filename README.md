@@ -74,6 +74,7 @@ key; `f1` shows the key overlay.
 | `ctrl+space` | ym mode: the next key is a letter for ym (`i` leaves) |
 | `ctrl+space 1` | back to the deck (from the deck: your latest worktree) |
 | `alt+1` / `alt+2` / `alt+3` | nvim / agent / terminal view |
+| `ctrl+space 4` (or `ctrl+4`) | feature overview: the feature's sessions and its open questions |
 | `alt+]` / `alt+[` | next / previous view |
 | `ctrl+shift+\` | nvim and the agent side by side |
 | `ctrl+space [` / `ctrl+space ]` | previous / next worktree in the bar |
