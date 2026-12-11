@@ -487,18 +487,18 @@ func formatFeature(f ctl.FeatureInfo) string {
 // formatOverview renders `feature show`: the feature, one line per session with
 // "!" before those waiting for the user, then the open questions with the line
 // each starts on in decisions.md.
-func formatOverview(o ctl.FeatureOverview) string {
+func formatOverview(overview ctl.FeatureOverview) string {
 	var b strings.Builder
-	b.WriteString(formatFeature(o.FeatureInfo) + "\n")
+	b.WriteString(formatFeature(overview.FeatureInfo) + "\n")
 
 	waiting := 0
-	for _, session := range o.Sessions {
+	for _, session := range overview.Sessions {
 		if session.WaitsForUser() {
 			waiting++
 		}
 	}
 	fmt.Fprintf(&b, "sessions (%d waiting for you):\n", waiting)
-	for _, session := range o.Sessions {
+	for _, session := range overview.Sessions {
 		mark := "  "
 		if session.WaitsForUser() {
 			mark = "! "
@@ -507,13 +507,13 @@ func formatOverview(o ctl.FeatureOverview) string {
 	}
 
 	switch {
-	case o.NotesProblem != "":
-		b.WriteString("open questions: " + o.NotesProblem + "\n")
-	case len(o.Questions) == 0:
+	case overview.NotesProblem != "":
+		b.WriteString("open questions: " + overview.NotesProblem + "\n")
+	case len(overview.Questions) == 0:
 		b.WriteString("open questions: nothing open\n")
 	default:
-		fmt.Fprintf(&b, "open questions (%d, in %s):\n", len(o.Questions), questions.File)
-		for _, question := range o.Questions {
+		fmt.Fprintf(&b, "open questions (%d, in %s):\n", len(overview.Questions), questions.File)
+		for _, question := range overview.Questions {
 			fmt.Fprintf(&b, "  %d: %s\n", question.Line, question.Text)
 		}
 	}

@@ -367,9 +367,9 @@ func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
 	}
 
 	agent := session.Agents[0]
-	for _, a := range session.Agents {
-		if a.Active {
-			agent = a
+	for _, candidate := range session.Agents {
+		if candidate.Active {
+			agent = candidate
 		}
 	}
 	sign, signStyle := overviewSign(agent)
