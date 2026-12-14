@@ -92,9 +92,15 @@ func TestLinearKind(t *testing.T) {
 	}
 }
 
-// fakeLinear answers each request with the next status, and counts how often
-// the key command ran through the key it printed.
+// fakeLinear answers each request with the next status, and records the key
+// each request was sent with.
 func fakeLinear(t *testing.T, statuses ...int) (*Linear, *[]string) {
+	return fakeLinearAnswering(t, map[int]string{}, statuses...)
+}
+
+// fakeLinearAnswering is fakeLinear with a body per status; the others get
+// linearFixture.
+func fakeLinearAnswering(t *testing.T, bodies map[int]string, statuses ...int) (*Linear, *[]string) {
 	t.Helper()
 	var keysSeen []string
 	calls := 0
@@ -103,7 +109,11 @@ func fakeLinear(t *testing.T, statuses ...int) (*Linear, *[]string) {
 		keysSeen = append(keysSeen, key)
 		status := statuses[min(calls, len(statuses)-1)]
 		calls++
-		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(linearFixture))}, nil
+		body, ok := bodies[status]
+		if !ok {
+			body = linearFixture
+		}
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
 
 	return linear, &keysSeen
@@ -122,6 +132,20 @@ func TestLinearReadsTheKeyAgainOnceAfterARefusal(t *testing.T) {
 	_, err := refused.Project(context.Background(), "TOIL")
 	if !errors.Is(err, ErrLinearKey) {
 		t.Errorf("two refusals: err = %v, want ErrLinearKey", err)
+	}
+}
+
+func TestLinearTreatsAnAuthenticationErrorAsARefusedKey(t *testing.T) {
+	refused := `{"errors":[{"message":"Authentication required, not authenticated","extensions":{"code":"AUTHENTICATION_ERROR"}}]}`
+	linear, keysSeen := fakeLinearAnswering(t, map[int]string{http.StatusBadRequest: refused}, http.StatusBadRequest)
+	if _, err := linear.Project(context.Background(), "TOIL"); !errors.Is(err, ErrLinearKey) || len(*keysSeen) != 2 {
+		t.Fatalf("err = %v after %d requests; want ErrLinearKey after reading the key again once", err, len(*keysSeen))
+	}
+
+	limited := `{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}`
+	linear, _ = fakeLinearAnswering(t, map[int]string{http.StatusBadRequest: limited}, http.StatusBadRequest)
+	if _, err := linear.Project(context.Background(), "TOIL"); err == nil || !strings.Contains(err.Error(), "Rate limit exceeded") {
+		t.Fatalf("err = %v; want Linear's own message", err)
 	}
 }
 

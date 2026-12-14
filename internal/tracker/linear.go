@@ -23,7 +23,7 @@ const (
 
 // ErrLinearKey means Linear refused the key twice, the second time after it was
 // read again. Asking again won't help until the user fixes the key.
-var ErrLinearKey = errors.New("Linear refused the API key (read again once); fix it, then press r")
+var ErrLinearKey = errors.New("Linear refused the API key (read again once); fix it, then press r on the feature overview")
 
 // linearProjectQuery asks for a project's milestones and issues, each issue
 // with its status, milestone and links. Never people.
@@ -92,14 +92,40 @@ func (l *Linear) request(ctx context.Context, body []byte) ([]byte, error) {
 	if _, err := buf.ReadFrom(resp.Body); err != nil {
 		return nil, fmt.Errorf("Linear: %w", err)
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	refusal := linearRefusal(buf.Bytes())
+	if resp.StatusCode == http.StatusUnauthorized || refusal.code == "AUTHENTICATION_ERROR" {
 		return nil, errUnauthorized
 	}
 	if resp.StatusCode != http.StatusOK {
+		if refusal.message != "" {
+			return nil, fmt.Errorf("Linear answered %s: %s", resp.Status, refusal.message)
+		}
 		return nil, fmt.Errorf("Linear answered %s", resp.Status)
 	}
 
 	return buf.Bytes(), nil
+}
+
+type refusal struct{ code, message string }
+
+// linearRefusal is the first error in a Linear answer: its code (Linear sends
+// a refused key as AUTHENTICATION_ERROR, not always with HTTP 401) and its
+// message. Zero when the body has none.
+func linearRefusal(body []byte) refusal {
+	var answer struct {
+		Errors []struct {
+			Message    string `json:"message"`
+			Extensions struct {
+				Code string `json:"code"`
+			} `json:"extensions"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(body, &answer) != nil || len(answer.Errors) == 0 {
+		return refusal{}
+	}
+	first := answer.Errors[0]
+
+	return refusal{code: first.Extensions.Code, message: first.Message}
 }
 
 // postLinear sends body to Linear's GraphQL endpoint. A personal key goes in
