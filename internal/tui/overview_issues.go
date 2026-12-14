@@ -55,8 +55,8 @@ func (m Model) featureReads(key string) map[int]state.PRRead {
 		if !ok || repoOf != repoName {
 			continue
 		}
-		if n, err := strconv.Atoi(number); err == nil {
-			reads[n] = mark
+		if prNumber, err := strconv.Atoi(number); err == nil {
+			reads[prNumber] = mark
 		}
 	}
 
@@ -64,12 +64,12 @@ func (m Model) featureReads(key string) map[int]state.PRRead {
 }
 
 // trackerName is `Linear "TOIL"`, "GitHub #12", or "" without a tracker.
-func trackerName(f *state.Feature) string {
+func trackerName(feature *state.Feature) string {
 	switch {
-	case f.LinearProject != "":
-		return "Linear " + strconv.Quote(f.LinearProject)
-	case f.GitHubIssue != 0:
-		return "GitHub #" + strconv.Itoa(f.GitHubIssue)
+	case feature.LinearProject != "":
+		return "Linear " + strconv.Quote(feature.LinearProject)
+	case feature.GitHubIssue != 0:
+		return "GitHub #" + strconv.Itoa(feature.GitHubIssue)
 	}
 
 	return ""

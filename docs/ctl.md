@@ -118,7 +118,7 @@ ym ctl spawn myrepo abc-101-api --base abc-100 --feature abc-100 --prompt -   # 
 ym ctl feature add myrepo/abc-100 myrepo/some-older-worktree
 ym ctl feature list                   # manager, worktrees and gh stacks of every feature
 ym ctl list --feature myrepo/abc-100
-ym ctl feature show myrepo/abc-100    # its sessions and the open questions in its notes
+ym ctl feature show myrepo/abc-100    # its sessions, issues, PRs and the open questions in its notes
 ym ctl feature drop myrepo/abc-100    # forget it; the worktrees stay
 ym ctl feature set myrepo/abc-100 --linear-project TOIL   # where its issues are tracked
 ym ctl feature set myrepo/abc-100 --github-issue 12       # or: issue #12's sub-issues

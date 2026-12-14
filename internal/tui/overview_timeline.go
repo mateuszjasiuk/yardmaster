@@ -38,12 +38,12 @@ func (m Model) overviewTimelinePath() string {
 	if key == "" {
 		return ""
 	}
-	f := m.state.Features[key]
+	feature := m.state.Features[key]
 	switch {
-	case f.Timeline != "":
-		return f.Timeline
-	case f.Notes != "":
-		return filepath.Join(f.Notes, timelineFile)
+	case feature.Timeline != "":
+		return feature.Timeline
+	case feature.Notes != "":
+		return filepath.Join(feature.Notes, timelineFile)
 	}
 
 	return ""

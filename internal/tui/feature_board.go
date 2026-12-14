@@ -146,7 +146,7 @@ func due(tried, now time.Time, every time.Duration, opening bool) bool {
 // repo without a key_command fails the issues only: that repo never calls
 // Linear, but its PRs are still fetched.
 func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, error) {
-	f := m.state.Features[key]
+	feature := m.state.Features[key]
 	overview, err := m.featureOverview(key)
 	if err != nil {
 		return featureFetch{}, err
@@ -157,11 +157,11 @@ func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, erro
 	}
 
 	fetch := featureFetch{
-		feature: key, tracker: trackerName(f), dir: dir, withIssues: withIssues,
-		linearProject: f.LinearProject, githubIssue: f.GitHubIssue,
+		feature: key, tracker: trackerName(feature), dir: dir, withIssues: withIssues,
+		linearProject: feature.LinearProject, githubIssue: feature.GitHubIssue,
 		board: m.featureBoards[key].board,
 	}
-	if f.LinearProject != "" {
+	if feature.LinearProject != "" {
 		fetch.linear, fetch.noLinear = m.linearFor(overview.Repo)
 	}
 	for _, session := range overview.Sessions {

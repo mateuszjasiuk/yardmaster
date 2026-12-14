@@ -179,12 +179,12 @@ func ReadText(read *PRRead) string {
 	return fmt.Sprintf("%s · %s +%d/−%d since", text, count, since.Additions, since.Deletions)
 }
 
-func pluralCommits(n int) string {
-	if n == 1 {
+func pluralCommits(count int) string {
+	if count == 1 {
 		return "1 commit"
 	}
 
-	return fmt.Sprintf("%d commits", n)
+	return fmt.Sprintf("%d commits", count)
 }
 
 // WorktreeInfo is one worktree as the deck sees it, plus its hosted agents.
