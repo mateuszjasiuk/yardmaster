@@ -15,18 +15,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
-// The overview's views of a feature, switched with tab.
-const (
-	overviewSessions = iota
-	overviewIssues
-	overviewTimeline
-	overviewViewCount
-)
-
-// overviewViewNames are the views' names in the tab line, by view.
-var overviewViewNames = []string{"Sessions", "Issues", "Timeline"}
-
-// issueRow is one line of the Issues view. A row with a key can be selected:
+// issueRow is one line of the Issues box. A row with a key can be selected:
 // an issue ("issue:SCH-1106") or a PR. A PR's key names the issue it is under
 // ("pr:SCH-1106:3083", "pr:other:3090"), since one PR can sit under two
 // issues. url is what o opens, branches are where enter looks for a session,
@@ -299,34 +288,23 @@ func prStateStyle(pr tracker.PR) lipgloss.Style {
 	return dimStyle
 }
 
-// overviewIssuesLines draws the Issues view in w×h: the rows scrolled so the
-// selected one is on screen, and the keys at the bottom.
-func (m Model) overviewIssuesLines(key string, w, h int) []string {
+// overviewIssuesBox is the feature's issues and PRs, the selected row in
+// view.
+func (m Model) overviewIssuesBox(key string, w int) overviewBox {
 	rows := m.overviewIssueRows(key, w)
 	selected := selectedIssueRow(rows, m.overviewIssueSelected)
 
-	hint := "↑↓ move · enter open the session · o open in the browser · m mark the PR read · r fetch now · tab view"
-	footer := []string{"", "  " + helpStyle.Render(truncateTo(hint, w-2))}
-	room := max(1, h-len(footer))
-	start := 0
-	if selected >= room {
-		start = selected - room + 1
-	}
-
-	var lines []string
-	for i := start; i < len(rows) && len(lines) < room; i++ {
-		row := rows[i]
+	focused := m.overviewFocus == overviewIssues
+	box := overviewBox{selected: max(0, selected)}
+	for i, row := range rows {
 		if row.key == "" {
-			lines = append(lines, row.text)
+			box.lines = append(box.lines, row.text)
 			continue
 		}
-		lines = append(lines, overviewSelectable(i == selected, row.text))
-	}
-	for len(lines) < room {
-		lines = append(lines, "")
+		box.lines = append(box.lines, overviewSelectable(focused && i == selected, row.text))
 	}
 
-	return append(lines, footer...)
+	return box
 }
 
 // selectedIssueRow is the index of the row whose key is selected, else the

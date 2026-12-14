@@ -28,7 +28,7 @@ func timelineModel(t *testing.T) Model {
 	if err := os.WriteFile(filepath.Join(notes, timelineFile), []byte(testTimeline), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	m.overviewView = overviewTimeline
+	m.overviewFocus = overviewTimeline
 
 	return readOverviewNotes(t, m)
 }
@@ -56,7 +56,7 @@ func TestTimelineViewDrawsSectionsBarsAndTheMilestone(t *testing.T) {
 
 func TestTimelineSaysWhyThereIsNone(t *testing.T) {
 	m := issuesModel(t)
-	m.overviewView = overviewTimeline
+	m.overviewFocus = overviewTimeline
 	m = readOverviewNotes(t, m)
 
 	if got := ansi.Strip(m.renderOverview(120, 30)); !strings.Contains(got, "no timeline: the file doesn't exist") {

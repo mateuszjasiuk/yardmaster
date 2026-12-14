@@ -177,18 +177,18 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if feature := m.overviewFeature(); feature != "" {
+		focused, moved := m.handleOverviewFocusKey(msg.String())
+		if moved {
+			return focused, nil
+		}
 		switch msg.String() {
-		case "tab":
-			m.overviewView = (m.overviewView + 1) % overviewViewCount
-			return m, nil
-		case "shift+tab":
-			m.overviewView = (m.overviewView + overviewViewCount - 1) % overviewViewCount
-			return m, nil
 		case "r":
 			fetch := m.featureFetchCmd(false, true)
 			return m, fetch
 		}
-		switch m.overviewView {
+		switch m.overviewFocus {
+		case overviewQuestions:
+			return m.handleQuestionsKey(msg.String())
 		case overviewIssues:
 			return m.handleIssuesKey(feature, msg.String())
 		case overviewTimeline:
@@ -208,6 +208,18 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.overviewSelected = rows[min(len(rows)-1, selected+1)].key
 	case "enter":
 		return m.openOverviewRow(rows[selected])
+	}
+
+	return m, nil
+}
+
+// handleQuestionsKey scrolls the open questions.
+func (m Model) handleQuestionsKey(pressed string) (tea.Model, tea.Cmd) {
+	switch pressed {
+	case "up", "k":
+		m.overviewQuestionsScroll = max(0, m.overviewQuestionsScroll-1)
+	case "down", "j":
+		m.overviewQuestionsScroll = min(m.overviewQuestionsScroll+1, m.overviewMaxScroll(overviewQuestions))
 	}
 
 	return m, nil
@@ -305,52 +317,15 @@ func (m Model) featureSessionCount(key string) int {
 	return count
 }
 
-// renderOverview draws the overview in w×h cells: the feature's sessions, those
-// waiting for the user first, then the open questions from its notes. Outside
-// a feature it lists the features to pick from.
+// renderOverview draws the overview in w×h: the shown feature's boxes, or
+// outside a feature the features to pick from.
 func (m Model) renderOverview(w, h int) string {
-	var lines []string
 	key := m.overviewFeature()
-	switch {
-	case key == "":
-		lines = m.overviewPickLines(w)
-	case m.overviewView == overviewIssues:
-		header := m.overviewViewHeader(key, "")
-		lines = append(header, m.overviewIssuesLines(key, w, h-len(header))...)
-	case m.overviewView == overviewTimeline:
-		header := m.overviewViewHeader(key, m.overviewTimelinePath())
-		lines = append(header, m.overviewTimelineLines(key, w, h-len(header))...)
-	default:
-		// The sessions view starts with an empty line; the tabs take it.
-		lines = m.overviewFeatureLines(key, w, h)
-		lines[0] = m.overviewTabs()
+	if key == "" {
+		return fitLines(m.overviewPickLines(w), w, h)
 	}
 
-	return fitLines(lines, w, h)
-}
-
-// overviewViewHeader is the top of the Issues and Timeline views: the tabs,
-// then the feature's name, and detail after it when given.
-func (m Model) overviewViewHeader(key, detail string) []string {
-	name := "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name)
-	if detail != "" {
-		name += countStyle.Render(" · " + detail)
-	}
-
-	return []string{m.overviewTabs(), "", name}
-}
-
-// overviewTabs names the views of a feature, the shown one bright.
-func (m Model) overviewTabs() string {
-	names := make([]string, len(overviewViewNames))
-	for view, name := range overviewViewNames {
-		names[view] = dimStyle.Render(name)
-		if view == m.overviewView {
-			names[view] = boldAccent.Render(name)
-		}
-	}
-
-	return "  " + strings.Join(names, dimStyle.Render(" · "))
+	return m.renderFeatureBoxes(key, w, h)
 }
 
 // overviewPickLines lists the features to pick from, or says there are none.
@@ -370,14 +345,13 @@ func (m Model) overviewPickLines(w int) []string {
 	return lines
 }
 
-// overviewFeatureLines draws one feature: a header with the counts, a row per
-// session, and as many open questions as fit in the rest of h.
-func (m Model) overviewFeatureLines(key string, w, h int) []string {
+// overviewSessionsBox is the feature's sessions, one per line, with the
+// feature's name and counts in the title.
+func (m Model) overviewSessionsBox(key string, w int) overviewBox {
 	overview, err := m.featureOverview(key)
 	if err != nil {
-		return []string{"", "  " + errStyle.Render(err.Error())}
+		return overviewBox{lines: []string{" " + errStyle.Render(err.Error())}, selected: -1}
 	}
-	reading, read := m.overviewNotes[overview.Notes]
 
 	waiting := 0
 	for _, session := range overview.Sessions {
@@ -385,31 +359,35 @@ func (m Model) overviewFeatureLines(key string, w, h int) []string {
 			waiting++
 		}
 	}
-	header := "⚑ " + overview.Name
-	counts := " · " + pluralize(len(overview.Sessions), "session")
+	detail := "⚑ " + overview.Name + " · " + pluralize(len(overview.Sessions), "session")
 	if waiting > 0 {
-		counts += " · " + fmt.Sprintf("%d waiting for you", waiting)
+		detail += " · " + fmt.Sprintf("%d waiting for you", waiting)
 	}
-	if read && reading.problem == "" {
-		counts += " · " + pluralize(len(reading.questions), "open question")
-	}
-	lines := []string{"", "  " + headerStyle.Render(header) + countStyle.Render(counts), ""}
 
 	selected := overviewSelectedIndex(m.overviewSessionRows(overview), m.overviewSelected)
+	focused := m.overviewFocus == overviewSessions
+	box := overviewBox{detail: detail, selected: selected}
 	for i, session := range overview.Sessions {
-		lines = append(lines, overviewSelectable(i == selected, m.overviewSessionLine(session, w-3)))
+		box.lines = append(box.lines, overviewSelectable(focused && i == selected, m.overviewSessionLine(session, w-3)))
+	}
+	if len(box.lines) == 0 {
+		box.lines = []string{"  " + dimStyle.Render("no sessions")}
 	}
 
-	lines = append(lines, "", "  "+headerStyle.Render("Open questions")+countStyle.Render(" · "+questions.File))
-	hint := "↑↓ move · enter open the session · r fetch now · tab view"
-	if m.overviewPicked() != "" {
-		hint += " · esc back to the list"
-	}
-	footer := []string{"", "  " + helpStyle.Render(hint)}
-	room := h - len(lines) - len(footer)
-	lines = append(lines, overviewQuestionLines(reading, read, w, room)...)
+	return box
+}
 
-	return append(lines, footer...)
+// overviewQuestionsBox is the open questions in the feature's notes, each
+// wrapped to w, scrolled by overviewQuestionsScroll.
+func (m Model) overviewQuestionsBox(w int) overviewBox {
+	reading, read := m.overviewNotes[m.overviewNotesDir()]
+	box := overviewBox{detail: questions.File, selected: -1, scroll: m.overviewQuestionsScroll}
+	if read && reading.problem == "" {
+		box.detail = pluralize(len(reading.questions), "open question") + " · " + questions.File
+	}
+	box.lines = overviewQuestionLines(reading, read, w)
+
+	return box
 }
 
 // The overview's session columns: the sign and a space, then the name and the
@@ -500,10 +478,9 @@ func overviewRight(right string, w, used int) string {
 	return strings.Repeat(" ", max(1, w-used-lipgloss.Width(right))) + right
 }
 
-// overviewQuestionLines lists the open questions in room lines, each cut to
-// w, with the line it starts on in decisions.md. What doesn't fit is counted
-// on the last line.
-func overviewQuestionLines(reading notesReading, read bool, w, room int) []string {
+// overviewQuestionLines lists the open questions, each with the line it
+// starts on in decisions.md and wrapped to w, the next lines under its text.
+func overviewQuestionLines(reading notesReading, read bool, w int) []string {
 	switch {
 	case !read:
 		return []string{"  " + dimStyle.Render("reading…")}
@@ -513,19 +490,20 @@ func overviewQuestionLines(reading notesReading, read bool, w, room int) []strin
 		return []string{"  " + dimStyle.Render("nothing open")}
 	}
 
-	shown := reading.questions
-	more := 0
-	if len(shown) > room {
-		more = len(shown) - max(0, room-1)
-		shown = shown[:max(0, room-1)]
-	}
 	var lines []string
-	for _, question := range shown {
+	for _, question := range reading.questions {
 		number := fmt.Sprintf("%5d ", question.Line)
-		lines = append(lines, dimStyle.Render(number)+nameStyle.Render(truncateTo(question.Text, w-len(number)-1)))
-	}
-	if more > 0 {
-		lines = append(lines, "  "+dimStyle.Render(fmt.Sprintf("… %d more (ym ctl feature show)", more)))
+		textW := max(10, w-len(number)-1)
+		wrapped := strings.Split(ansi.Wordwrap(question.Text, textW, ""), "\n")
+		for i, part := range wrapped {
+			// A word longer than the line still has to fit.
+			part = truncateTo(part, textW)
+			prefix := dimStyle.Render(number)
+			if i > 0 {
+				prefix = strings.Repeat(" ", len(number))
+			}
+			lines = append(lines, prefix+nameStyle.Render(part))
+		}
 	}
 
 	return lines
