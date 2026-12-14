@@ -87,17 +87,20 @@ func readTimeline(path string, last timelineReading) timelineReading {
 // the screen.
 const timelineLabelW = 34
 
-// overviewTimelineLines draws the Timeline view of feature key in w×h: a
-// legend, the day axis, and per section one bar per task, scrolled by
-// overviewTimelineScroll.
-func (m Model) overviewTimelineLines(key string, w, h int) []string {
-	footer := []string{"", "  " + helpStyle.Render("↑↓ scroll · r fetch now · tab view")}
-	reading, read := m.overviewTimelines[m.overviewTimelinePath()]
+// overviewTimelineBox is the timeline of feature key, w wide: a legend and
+// the day axis that stay at the top, and per section one bar per task, which
+// scroll by overviewTimelineScroll.
+func (m Model) overviewTimelineBox(key string, w int) overviewBox {
+	path := m.overviewTimelinePath()
+	box := overviewBox{detail: path, selected: -1, scroll: m.overviewTimelineScroll}
+	reading, read := m.overviewTimelines[path]
 	switch {
 	case !read:
-		return append([]string{"  " + dimStyle.Render("reading…")}, footer...)
+		box.lines = []string{"  " + dimStyle.Render("reading…")}
+		return box
 	case reading.problem != "":
-		return append([]string{"  " + dimStyle.Render(truncateTo(reading.problem, w-2))}, footer...)
+		box.lines = []string{"  " + dimStyle.Render(truncateTo(reading.problem, w-2))}
+		return box
 	}
 
 	chart := reading.chart
@@ -110,35 +113,26 @@ func (m Model) overviewTimelineLines(key string, w, h int) []string {
 	today := time.Now().Format("2006-01-02")
 	kinds := issueKinds(m.featureBoards[key].board)
 
-	head := []string{"  " + timelineLegend()}
+	box.head = []string{"  " + timelineLegend()}
 	if note := m.timelineColourNote(key); note != "" {
-		head = append(head, "  "+dimStyle.Render(truncateTo(note, w-2)))
+		box.head = append(box.head, "  "+dimStyle.Render(truncateTo(note, w-2)))
 	}
 	for _, problem := range chart.Problems {
-		head = append(head, "  "+errStyle.Render(truncateTo(problem, w-2)))
+		box.head = append(box.head, "  "+errStyle.Render(truncateTo(problem, w-2)))
 	}
-	head = append(head, "", "  "+strings.Repeat(" ", labelW+1)+timelineAxis(days, dayW, today))
+	box.head = append(box.head, "  "+strings.Repeat(" ", labelW+1)+timelineAxis(days, dayW, today))
 
-	var body []string
 	for _, section := range chart.Sections {
 		if section.Name != "" {
-			body = append(body, "", "  "+headerStyle.Render(truncateTo(section.Name, w-2)))
+			box.lines = append(box.lines, "  "+headerStyle.Render(truncateTo(section.Name, w-2)))
 		}
 		for _, task := range section.Tasks {
 			label := padLine(timelineLabelStyle(task, kinds).Render(truncateTo(task.Label, labelW)), labelW)
-			body = append(body, "  "+label+" "+timelineBar(task, days, dayW, today, timelineStyle(task, kinds)))
+			box.lines = append(box.lines, "  "+label+" "+timelineBar(task, days, dayW, today, timelineStyle(task, kinds)))
 		}
 	}
 
-	room := max(1, h-len(head)-len(footer))
-	start := min(m.overviewTimelineScroll, max(0, len(body)-room))
-	shown := body[start:min(len(body), start+room)]
-	lines := append(head, shown...)
-	for len(lines) < len(head)+room {
-		lines = append(lines, "")
-	}
-
-	return append(lines, footer...)
+	return box
 }
 
 // timelineColourNote says when the bars' colours don't come from live
@@ -159,28 +153,18 @@ func (m Model) timelineColourNote(key string) string {
 	return ""
 }
 
-// handleTimelineKey scrolls the Timeline view.
+// handleTimelineKey scrolls the timeline, at most to its last line.
 func (m Model) handleTimelineKey(pressed string) (tea.Model, tea.Cmd) {
 	switch pressed {
 	case "up", "k":
-		m.overviewTimelineScroll = max(0, m.overviewTimelineScroll-1)
+		// The screen may have grown since the last scroll down.
+		scroll := min(m.overviewTimelineScroll, m.overviewMaxScroll(overviewTimeline))
+		m.overviewTimelineScroll = max(0, scroll-1)
 	case "down", "j":
-		chart := m.overviewTimelines[m.overviewTimelinePath()].chart
-		m.overviewTimelineScroll = min(m.overviewTimelineScroll+1, timelineBodyLines(chart))
+		m.overviewTimelineScroll = min(m.overviewTimelineScroll+1, m.overviewMaxScroll(overviewTimeline))
 	}
 
 	return m, nil
-}
-
-// timelineBodyLines counts the lines below the axis: per section a blank
-// line, its name, and its tasks.
-func timelineBodyLines(chart gantt.Chart) int {
-	count := 0
-	for _, section := range chart.Sections {
-		count += 2 + len(section.Tasks)
-	}
-
-	return count
 }
 
 // issueKinds is each issue's kind by its id, to colour the bars by live status.

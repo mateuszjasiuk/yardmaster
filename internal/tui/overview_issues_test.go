@@ -19,7 +19,7 @@ func issuesModel(t *testing.T) Model {
 	t.Helper()
 	m, _ := overviewModel(t)
 	m.state.Features["r/f"].LinearProject = "TOIL"
-	m.overviewView = overviewIssues
+	m.overviewFocus = overviewIssues
 	now := time.Now()
 	m.featureBoards = map[string]featureBoard{"r/f": {
 		board: tracker.Board{Milestones: []string{"V1"}, Issues: []tracker.Issue{
@@ -100,15 +100,19 @@ func TestIssuesViewWithoutTrackerSaysHowToSetOne(t *testing.T) {
 	}
 }
 
-func TestTabSwitchesTheOverviewView(t *testing.T) {
+func TestTabAndNumbersMoveTheFocusBetweenBoxes(t *testing.T) {
 	m, _ := overviewModel(t)
 	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyTab})
-	if mm.(Model).overviewView != overviewIssues {
-		t.Fatal("tab should show the Issues view")
+	if mm.(Model).overviewFocus != overviewQuestions {
+		t.Fatal("tab should focus the open questions")
 	}
 	mm, _ = mm.(Model).handleOverviewKey(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if mm.(Model).overviewView != overviewSessions {
+	if mm.(Model).overviewFocus != overviewSessions {
 		t.Fatal("shift+tab should go back to Sessions")
+	}
+	mm, _ = mm.(Model).handleOverviewKey(tea.KeyPressMsg{Code: '4', Text: "4"})
+	if mm.(Model).overviewFocus != overviewTimeline {
+		t.Fatal("4 should focus the timeline")
 	}
 }
 

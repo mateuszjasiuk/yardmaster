@@ -25,11 +25,19 @@ const (
 // read again. Asking again won't help until the user fixes the key.
 var ErrLinearKey = errors.New("Linear refused the API key (read again once); fix it, then press r on the feature overview")
 
-// linearProjectQuery asks for a project's milestones and issues, each issue
-// with its status, milestone and links. Never people.
-const linearProjectQuery = `query($name:String!){projects(filter:{name:{eqIgnoreCase:$name}}){nodes{name url ` +
-	`projectMilestones{nodes{name sortOrder}} ` +
-	`issues(first:250){nodes{identifier title url state{name type} projectMilestone{name} attachments{nodes{url}}}}}}}`
+// Linear limits how costly one query may be, and the cost multiplies the page
+// sizes of nested lists. So every list names its page size, and the issues
+// come in pages of their own: linearProjectQuery finds the project and its
+// milestones, linearIssuesQuery reads its issues page by page. Never people.
+const (
+	linearProjectQuery = `query($name:String!){projects(first:2,filter:{name:{eqIgnoreCase:$name}}){nodes{id name url ` +
+		`projectMilestones(first:50){nodes{name sortOrder}}}}}`
+	linearIssuesQuery = `query($id:String!,$after:String){project(id:$id){issues(first:100,after:$after){` +
+		`pageInfo{hasNextPage endCursor} ` +
+		`nodes{identifier title url state{name type} projectMilestone{name} attachments(first:10){nodes{url}}}}}}`
+	// linearIssuePages caps a project at 1,000 issues.
+	linearIssuePages = 10
+)
 
 // Linear reads issues from Linear's API with a personal key. The key comes from
 // KeyCommand (run through sh, such as `op read …`) the first time it is needed,
@@ -47,9 +55,49 @@ type Linear struct {
 // matches no project, or more than one, is an error that says so. When Linear
 // refuses the key, the key is read again once; a second refusal is ErrLinearKey.
 func (l *Linear) Project(ctx context.Context, name string) (Board, error) {
-	body, err := json.Marshal(map[string]any{"query": linearProjectQuery, "variables": map[string]string{"name": name}})
+	data, err := l.query(ctx, linearProjectQuery, map[string]any{"name": name})
 	if err != nil {
 		return Board{}, err
+	}
+	project, err := decodeLinearProject(data, name)
+	if err != nil {
+		return Board{}, err
+	}
+
+	board := Board{Milestones: project.milestones}
+	after := ""
+	for range linearIssuePages {
+		variables := map[string]any{"id": project.id}
+		if after != "" {
+			variables["after"] = after
+		}
+		data, err := l.query(ctx, linearIssuesQuery, variables)
+		if err != nil {
+			return Board{}, err
+		}
+		page, err := decodeLinearIssues(data)
+		if err != nil {
+			return Board{}, err
+		}
+		for _, issue := range page.issues {
+			board.Issues = append(board.Issues, linearBoardIssue(issue))
+		}
+		// Without a cursor the next request would read the first page again.
+		if !page.more || page.cursor == "" {
+			break
+		}
+		after = page.cursor
+	}
+
+	return board, nil
+}
+
+// query sends one query and returns the answer's body. When Linear refuses
+// the key, it reads the key again once; a second refusal is ErrLinearKey.
+func (l *Linear) query(ctx context.Context, query string, variables map[string]any) ([]byte, error) {
+	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
+	if err != nil {
+		return nil, err
 	}
 
 	data, err := l.request(ctx, body)
@@ -57,14 +105,11 @@ func (l *Linear) Project(ctx context.Context, name string) (Board, error) {
 		l.forgetKey()
 		data, err = l.request(ctx, body)
 		if errors.Is(err, errUnauthorized) {
-			return Board{}, ErrLinearKey
+			return nil, ErrLinearKey
 		}
 	}
-	if err != nil {
-		return Board{}, err
-	}
 
-	return decodeLinearProject(data, name)
+	return data, err
 }
 
 var errUnauthorized = errors.New("unauthorized")
@@ -177,27 +222,20 @@ func (l *Linear) forgetKey() {
 	l.key = ""
 }
 
-// linearAnswer is the part of the project query's answer ym reads.
-type linearAnswer struct {
+// linearErrors is the errors part of any Linear answer.
+type linearErrors struct {
 	Errors []struct {
 		Message string `json:"message"`
 	} `json:"errors"`
-	Data struct {
-		Projects struct {
-			Nodes []linearProject `json:"nodes"`
-		} `json:"projects"`
-	} `json:"data"`
 }
 
-type linearProject struct {
-	Name       string `json:"name"`
-	URL        string `json:"url"`
-	Milestones struct {
-		Nodes []linearMilestone `json:"nodes"`
-	} `json:"projectMilestones"`
-	Issues struct {
-		Nodes []linearIssue `json:"nodes"`
-	} `json:"issues"`
+// failure is the first error in the answer, or nil.
+func (answer linearErrors) failure() error {
+	if len(answer.Errors) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("Linear: %s", answer.Errors[0].Message)
 }
 
 type linearMilestone struct {
@@ -223,26 +261,46 @@ type linearIssue struct {
 	} `json:"attachments"`
 }
 
-// decodeLinearProject turns the answer into a Board: milestones by Linear's
-// sort order, and per issue its kind and the GitHub PRs it links to.
-func decodeLinearProject(data []byte, name string) (Board, error) {
-	var answer linearAnswer
-	if err := json.Unmarshal(data, &answer); err != nil {
-		return Board{}, fmt.Errorf("Linear's answer: %w", err)
+// projectFound is the one project a name matched: its id, and its
+// milestones' names in Linear's sort order.
+type projectFound struct {
+	id         string
+	milestones []string
+}
+
+// decodeLinearProject reads the project query's answer. A name that matches
+// no project, or more than one, is an error that says so.
+func decodeLinearProject(data []byte, name string) (projectFound, error) {
+	var answer struct {
+		linearErrors
+		Data struct {
+			Projects struct {
+				Nodes []struct {
+					ID         string `json:"id"`
+					URL        string `json:"url"`
+					Milestones struct {
+						Nodes []linearMilestone `json:"nodes"`
+					} `json:"projectMilestones"`
+				} `json:"nodes"`
+			} `json:"projects"`
+		} `json:"data"`
 	}
-	if len(answer.Errors) > 0 {
-		return Board{}, fmt.Errorf("Linear: %s", answer.Errors[0].Message)
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return projectFound{}, fmt.Errorf("Linear's answer: %w", err)
+	}
+	if err := answer.failure(); err != nil {
+		return projectFound{}, err
 	}
 	projects := answer.Data.Projects.Nodes
 	switch {
 	case len(projects) == 0:
-		return Board{}, fmt.Errorf("no Linear project named %q", name)
+		return projectFound{}, fmt.Errorf("no Linear project named %q", name)
 	case len(projects) > 1:
 		var urls []string
 		for _, project := range projects {
 			urls = append(urls, project.URL)
 		}
-		return Board{}, fmt.Errorf("%d Linear projects are named %q: %s", len(projects), name, strings.Join(urls, ", "))
+		return projectFound{}, fmt.Errorf("%d Linear projects are named %q: %s", len(projects), name, strings.Join(urls, ", "))
 	}
 	project := projects[0]
 
@@ -250,15 +308,51 @@ func decodeLinearProject(data []byte, name string) (Board, error) {
 	slices.SortStableFunc(milestones, func(first, second linearMilestone) int {
 		return cmp.Compare(first.SortOrder, second.SortOrder)
 	})
-	var board Board
+	found := projectFound{id: project.ID}
 	for _, milestone := range milestones {
-		board.Milestones = append(board.Milestones, milestone.Name)
-	}
-	for _, issue := range project.Issues.Nodes {
-		board.Issues = append(board.Issues, linearBoardIssue(issue))
+		found.milestones = append(found.milestones, milestone.Name)
 	}
 
-	return board, nil
+	return found, nil
+}
+
+// issuesPage is one page of a project's issues, and the cursor to the next
+// one when more is true.
+type issuesPage struct {
+	issues []linearIssue
+	more   bool
+	cursor string
+}
+
+// decodeLinearIssues reads one page of the issues query's answer.
+func decodeLinearIssues(data []byte) (issuesPage, error) {
+	var answer struct {
+		linearErrors
+		Data struct {
+			Project *struct {
+				Issues struct {
+					PageInfo struct {
+						HasNextPage bool   `json:"hasNextPage"`
+						EndCursor   string `json:"endCursor"`
+					} `json:"pageInfo"`
+					Nodes []linearIssue `json:"nodes"`
+				} `json:"issues"`
+			} `json:"project"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return issuesPage{}, fmt.Errorf("Linear's answer: %w", err)
+	}
+	if err := answer.failure(); err != nil {
+		return issuesPage{}, err
+	}
+	project := answer.Data.Project
+	if project == nil {
+		return issuesPage{}, fmt.Errorf("Linear: the project is gone")
+	}
+	info := project.Issues.PageInfo
+
+	return issuesPage{issues: project.Issues.Nodes, more: info.HasNextPage, cursor: info.EndCursor}, nil
 }
 
 // linearBoardIssue is one Linear issue on the board.

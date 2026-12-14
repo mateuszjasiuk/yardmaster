@@ -105,8 +105,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   back to the list. `ctrl+4` needs a terminal that reports it as its own key (the
   kitty keyboard protocol); without it, use `ctrl+space 4`.
 
-  `tab` / `shift+tab` switch between the feature's views: **Sessions** (above), **Issues** and
-  **Timeline**.
+  A feature's overview is one screen of four boxes, top to bottom: **Sessions** (above), **Open
+  questions**, **Issues** and **Timeline**. `tab` / `shift+tab` or `1`–`4` move the focus; the
+  focused box has the lit border, takes the rows the others don't need, and gets the arrow keys.
+  A box that doesn't fit says which lines it shows in its bottom border. Long open questions wrap.
   Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
   with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
   review decision, and your read mark ("read 11 Dec · 2 commits +14/−3 since", see
@@ -116,7 +118,7 @@ program that exits before it draws anything leaves a red `claude exited before i
   overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
   Set where the issues come from with `ym ctl feature set` (see [ctl.md](ctl.md#feature-managers)).
 
-  Timeline draws the plan from a Mermaid Gantt chart: `timeline.md` in the feature's notes folder,
+  The timeline draws the plan from a Mermaid Gantt chart: `timeline.md` in the feature's notes folder,
   or the file set with `ym ctl feature set … --timeline`. One row per task, one column per day
   (weekends left out when the chart says `excludes weekends`), sections as in the chart, a `◆` for
   a milestone and `┊` for today. A bar whose label starts with a ticket id takes its colour from

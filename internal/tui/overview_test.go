@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,12 +51,12 @@ func TestOverviewShowsTheSessionsAndTheOpenQuestions(t *testing.T) {
 
 	got := ansi.Strip(m.renderOverview(100, 20))
 
-	for _, want := range []string{"⚑ f · 2 sessions · 1 open question", "2 R14: ask Tali whether pending leave counts"} {
+	for _, want := range []string{"[1] Sessions · ⚑ f · 2 sessions", "[2] Open questions · 1 open question", "2 R14: ask Tali whether pending leave counts"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("overview should show %q:\n%s", want, got)
 		}
 	}
-	if !regexp.MustCompile(`(?m)– +closed +a +#11 *$`).MatchString(got) {
+	if !regexp.MustCompile(`(?m)– +closed +a +#11 *│$`).MatchString(got) {
 		t.Errorf("a has no agent, so its row should say closed, with its PR:\n%s", got)
 	}
 	if lines := strings.Split(got, "\n"); len(lines) != 20 {
@@ -81,20 +82,65 @@ func TestOverviewSaysWhyThereAreNoQuestions(t *testing.T) {
 	}
 }
 
-func TestOverviewCountsTheQuestionsThatDontFit(t *testing.T) {
+func TestOverviewQuestionsScrollToTheirLastLine(t *testing.T) {
 	m, notes := overviewModel(t)
 	writeDecisions(t, notes, "## Open questions for the user\n- one\n- two\n- three\n- four\n- five\n")
 	m = readOverviewNotes(t, m)
+	// Room for two question lines: 4 boxes take 8 rows of border, the keys 1.
+	m.width, m.height = 100, 15+m.barHeight()+m.sessionFooterH()
+	w, h := m.sessionSize()
 
-	// 3 header rows, 2 sessions, a blank and the questions' heading leave 3
-	// rows before the 2-row footer.
-	got := ansi.Strip(m.renderOverview(100, 12))
-
-	if !strings.Contains(got, "one") || !strings.Contains(got, "two") || strings.Contains(got, "three") {
-		t.Errorf("two questions should fit:\n%s", got)
+	got := ansi.Strip(m.renderOverview(w, h))
+	if !strings.Contains(got, "one") || strings.Contains(got, "five") || !strings.Contains(got, "of 5 ─") {
+		t.Fatalf("the first questions should show, and the bottom border say how many lines there are:\n%s", got)
 	}
-	if !strings.Contains(got, "… 3 more") {
-		t.Errorf("the last row should count the 3 questions left out:\n%s", got)
+
+	m.overviewFocus = overviewQuestions
+	for range 10 {
+		mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
+		m = mm.(Model)
+	}
+	got = ansi.Strip(m.renderOverview(w, h))
+	if !strings.Contains(got, "five") || strings.Contains(got, " one") {
+		t.Fatalf("j should scroll down to the last question:\n%s", got)
+	}
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if got := ansi.Strip(mm.(Model).renderOverview(w, h)); strings.Contains(got, "five") {
+		t.Errorf("one k after the end should scroll up at once:\n%s", got)
+	}
+}
+
+func TestOverviewBoxHeightsGiveTheRestToOneBox(t *testing.T) {
+	got := overviewBoxHeights(40, []int{3, 2, 50, 7}, overviewIssues)
+	if !slices.Equal(got, []int{3, 2, 20, 7}) {
+		t.Errorf("heights = %v, want the small boxes whole and the issues the other 20", got)
+	}
+	got = overviewBoxHeights(40, []int{3, 40, 50, 40}, overviewTimeline)
+	if !slices.Equal(got, []int{3, 8, 8, 13}) {
+		t.Errorf("heights = %v, want the others at a quarter of the room and the timeline the rest", got)
+	}
+}
+
+func TestOverviewWrapsLongQuestions(t *testing.T) {
+	long := strings.Repeat("word ", 30)
+	lines := overviewQuestionLines(notesReading{questions: []questions.Question{{Line: 7, Text: long}}}, true, 60)
+
+	if len(lines) < 3 {
+		t.Fatalf("a 150-letter question in 60 columns should take 3 lines or more: %q", lines)
+	}
+	for _, line := range lines {
+		if width := ansi.StringWidth(line); width > 59 {
+			t.Errorf("line %q is %d wide, more than 59", ansi.Strip(line), width)
+		}
+	}
+	if !strings.HasPrefix(ansi.Strip(lines[1]), "      word") {
+		t.Errorf("the next lines should start under the text: %q", ansi.Strip(lines[1]))
+	}
+
+	link := "https://example.com/" + strings.Repeat("a", 80) + "/end"
+	wrapped := ansi.Strip(strings.Join(wrapQuestion(questions.Question{Line: 9, Text: link}, 60), ""))
+	if !strings.Contains(wrapped, "/end") {
+		t.Errorf("a link longer than the line should be broken, not cut: %q", wrapped)
 	}
 }
 

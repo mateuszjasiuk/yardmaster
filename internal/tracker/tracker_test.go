@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 func TestQueriesNeverAskForPeople(t *testing.T) {
 	queries := map[string]string{
 		"linear":     linearProjectQuery,
+		"issues":     linearIssuesQuery,
 		"sub-issues": subIssuesQuery,
 		"prs":        prDetailsQuery([]int{2783}),
 	}
@@ -29,19 +31,21 @@ func TestQueriesNeverAskForPeople(t *testing.T) {
 	}
 }
 
-const linearFixture = `{"data":{"projects":{"nodes":[{"name":"TOIL","url":"https://linear.app/x/project/toil",
-"projectMilestones":{"nodes":[{"name":"V2","sortOrder":2},{"name":"V1","sortOrder":1}]},
-"issues":{"nodes":[
+const linearProjectFixture = `{"data":{"projects":{"nodes":[{"id":"p1","name":"TOIL","url":"https://linear.app/x/project/toil",
+"projectMilestones":{"nodes":[{"name":"V2","sortOrder":2},{"name":"V1","sortOrder":1}]}}]}}}`
+
+const linearIssuesFixture = `{"data":{"project":{"issues":{"pageInfo":{"hasNextPage":false,"endCursor":"c1"},"nodes":[
  {"identifier":"SCH-1106","title":"api TOIL module","url":"https://linear.app/x/issue/SCH-1106","state":{"name":"In Review","type":"started"},
   "projectMilestone":{"name":"V1"},"attachments":{"nodes":[
    {"url":"https://github.com/ButterSolutions/allgravy/pull/3083"},
    {"url":"https://github.com/buttersolutions/allgravy/pull/3083#issuecomment-1"},
    {"url":"https://docs.example.com/spec"}]}},
  {"identifier":"SCH-1117","title":"later","url":"u","state":{"name":"Todo","type":"unstarted"},"projectMilestone":null,"attachments":{"nodes":[]}}
-]}}]}}}`
+]}}}}`
 
-func TestDecodeLinearProject(t *testing.T) {
-	board, err := decodeLinearProject([]byte(linearFixture), "TOIL")
+func TestLinearProjectReadsMilestonesAndIssues(t *testing.T) {
+	linear, _ := fakeLinear(t, http.StatusOK)
+	board, err := linear.Project(context.Background(), "TOIL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +60,57 @@ func TestDecodeLinearProject(t *testing.T) {
 	}
 	if board.Issues[1].Milestone != "" || board.Issues[1].Kind != KindTodo {
 		t.Errorf("SCH-1117 = %+v", board.Issues[1])
+	}
+}
+
+func TestLinearProjectReadsEveryPageOfIssues(t *testing.T) {
+	firstPage := `{"data":{"project":{"issues":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[
+ {"identifier":"SCH-1","title":"a","url":"u","state":{"name":"Todo","type":"unstarted"},"attachments":{"nodes":[]}}]}}}}`
+	var cursors []any
+	linear := &Linear{KeyCommand: "echo secret-key"}
+	linear.post = func(_ context.Context, _ string, body []byte) (*http.Response, error) {
+		var request struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.Unmarshal(body, &request); err != nil {
+			t.Fatal(err)
+		}
+		answer := linearProjectFixture
+		if request.Query == linearIssuesQuery {
+			cursors = append(cursors, request.Variables["after"])
+			answer = firstPage
+			if len(cursors) > 1 {
+				answer = linearIssuesFixture
+			}
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+	}
+
+	board, err := linear.Project(context.Background(), "TOIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(board.Issues) != 3 || !slices.Equal(cursors, []any{nil, "c1"}) {
+		t.Fatalf("issues = %d, cursors = %v; want 3 issues over two pages", len(board.Issues), cursors)
+	}
+}
+
+func TestLinearProjectStopsWithoutACursor(t *testing.T) {
+	noCursor := `{"data":{"project":{"issues":{"pageInfo":{"hasNextPage":true,"endCursor":""},"nodes":[
+ {"identifier":"SCH-1","title":"a","url":"u","state":{"name":"Todo","type":"unstarted"},"attachments":{"nodes":[]}}]}}}}`
+	linear := &Linear{KeyCommand: "echo secret-key"}
+	linear.post = func(_ context.Context, _ string, body []byte) (*http.Response, error) {
+		answer := linearProjectFixture
+		if strings.Contains(string(body), "pageInfo") {
+			answer = noCursor
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+	}
+
+	board, err := linear.Project(context.Background(), "TOIL")
+	if err != nil || len(board.Issues) != 1 {
+		t.Fatalf("issues = %d, err = %v; want the one page once", len(board.Issues), err)
 	}
 }
 
@@ -99,19 +154,22 @@ func fakeLinear(t *testing.T, statuses ...int) (*Linear, *[]string) {
 }
 
 // fakeLinearAnswering is fakeLinear with a body per status; the others get
-// linearFixture.
+// the fixture of the query asked.
 func fakeLinearAnswering(t *testing.T, bodies map[int]string, statuses ...int) (*Linear, *[]string) {
 	t.Helper()
 	var keysSeen []string
 	calls := 0
 	linear := &Linear{KeyCommand: "echo secret-key"}
-	linear.post = func(_ context.Context, key string, _ []byte) (*http.Response, error) {
+	linear.post = func(_ context.Context, key string, request []byte) (*http.Response, error) {
 		keysSeen = append(keysSeen, key)
 		status := statuses[min(calls, len(statuses)-1)]
 		calls++
 		body, ok := bodies[status]
 		if !ok {
-			body = linearFixture
+			body = linearProjectFixture
+		}
+		if !ok && strings.Contains(string(request), "pageInfo") {
+			body = linearIssuesFixture
 		}
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
@@ -124,8 +182,9 @@ func TestLinearReadsTheKeyAgainOnceAfterARefusal(t *testing.T) {
 	if _, err := linear.Project(context.Background(), "TOIL"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(*keysSeen, []string{"secret-key", "secret-key"}) {
-		t.Errorf("keys sent = %v, want the key twice", *keysSeen)
+	// The refused project query, the same query again, then the issues query.
+	if !slices.Equal(*keysSeen, []string{"secret-key", "secret-key", "secret-key"}) {
+		t.Errorf("keys sent = %v, want the refused query sent again once", *keysSeen)
 	}
 
 	refused, _ := fakeLinear(t, http.StatusUnauthorized)
