@@ -126,7 +126,7 @@ program that exits before it draws anything leaves a red `claude exited before i
   The timeline draws the plan from a Mermaid Gantt chart: `timeline.md` in the feature's notes folder,
   or the file set with `ym ctl feature set … --timeline`. One row per task, one column per day
   (weekends left out when the chart says `excludes weekends`), sections as in the chart, a `◆` for
-  a milestone and `┊` for today. A bar whose label starts with a ticket id takes its colour from
+  a milestone and a line `│` down the chart for today. A bar whose label starts with a ticket id takes its colour from
   that issue's live status (done, in review, in progress); other bars use the chart's own `done`
   and `active` tags. Work not started on the critical path (`crit`) is red. For an issue Linear says has started, the row shows the plan
   in white in the top half of each cell and what really happened in the bottom half, in the
