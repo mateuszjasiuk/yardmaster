@@ -38,7 +38,25 @@ type issueRow struct {
 // featureIssues is the shown feature's issues and PRs as `feature show`
 // reports them, from the last fetch. It never fetches.
 func (m Model) featureIssues(key string) ctl.FeatureIssues {
-	return issuesReport(trackerName(m.state.Features[key]), m.featureBoards[key])
+	return issuesReport(trackerName(m.state.Features[key]), m.featureBoards[key], m.featureReads(key))
+}
+
+// featureReads are the read marks of every PR in feature key's repo, by
+// number. A copy, so a fetch running off the UI loop may read it.
+func (m Model) featureReads(key string) map[int]state.PRRead {
+	repoName, _, _ := strings.Cut(key, "/")
+	reads := map[int]state.PRRead{}
+	for readKey, mark := range m.state.PRReads {
+		repoOf, number, ok := strings.Cut(readKey, "#")
+		if !ok || repoOf != repoName {
+			continue
+		}
+		if n, err := strconv.Atoi(number); err == nil {
+			reads[n] = mark
+		}
+	}
+
+	return reads
 }
 
 // trackerName is `Linear "TOIL"`, "GitHub #12", or "" without a tracker.
@@ -53,8 +71,9 @@ func trackerName(f *state.Feature) string {
 	return ""
 }
 
-// issuesReport is one fetch entry as `feature show` reports it.
-func issuesReport(trackerName string, entry featureBoard) ctl.FeatureIssues {
+// issuesReport is one fetch entry as `feature show` reports it, with the
+// read marks on its PRs.
+func issuesReport(trackerName string, entry featureBoard, reads map[int]state.PRRead) ctl.FeatureIssues {
 	out := ctl.FeatureIssues{
 		Tracker:       trackerName,
 		Groups:        entry.board.Groups(),
@@ -77,6 +96,9 @@ func issuesReport(trackerName string, entry featureBoard) ctl.FeatureIssues {
 	for _, pr := range out.PRs {
 		if !slices.Contains(linked, pr.Number) {
 			out.OtherPRs = append(out.OtherPRs, pr.Number)
+		}
+		if mark, ok := reads[pr.Number]; ok {
+			out.Reads = append(out.Reads, ctl.PRRead{Number: pr.Number, SHA: mark.SHA, At: mark.At, Since: pr.Since(mark.SHA, mark.Authored)})
 		}
 	}
 
@@ -104,6 +126,13 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 	for _, pr := range issues.PRs {
 		prs[pr.Number] = pr
 	}
+	reads := map[int]string{}
+	for number := range prs {
+		reads[number] = ctl.ReadText(nil)
+	}
+	for _, read := range issues.Reads {
+		reads[read.Number] = ctl.ReadText(&read)
+	}
 	rows := m.issuesStatusRows(key, issues, w)
 
 	idWidth := 0
@@ -117,14 +146,14 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 		for _, issue := range group.Issues {
 			rows = append(rows, issueLine(issue, prs, idWidth, w))
 			for _, ref := range issue.PRs {
-				rows = append(rows, prLine(ref.Number, prs, "", w))
+				rows = append(rows, prLine(ref.Number, prs, reads[ref.Number], "", w))
 			}
 		}
 	}
 	if len(issues.OtherPRs) > 0 {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + headerStyle.Render("Other PRs") + countStyle.Render(" · the feature's branches, on no issue")})
 		for _, number := range issues.OtherPRs {
-			rows = append(rows, prLine(number, prs, prs[number].Title, w))
+			rows = append(rows, prLine(number, prs, reads[number], prs[number].Title, w))
 		}
 	}
 
@@ -200,16 +229,16 @@ func issueLine(issue tracker.Issue, prs map[int]tracker.PR, idWidth, w int) issu
 }
 
 // prLine is one PR under its issue: "#3083  draft · +410/−22 · 2/5 files
-// viewed", and title after it for the other PRs. A PR not fetched (another
-// repo, or not yet) shows its number only.
-func prLine(number int, prs map[int]tracker.PR, title string, w int) issueRow {
+// viewed · read 11 Dec · nothing new", and title after it for the other PRs.
+// A PR not fetched (another repo, or not yet) shows its number only.
+func prLine(number int, prs map[int]tracker.PR, read, title string, w int) issueRow {
 	label := fmt.Sprintf("    #%d", number)
 	pr, fetched := prs[number]
 	if !fetched {
 		return issueRow{key: "pr:" + strconv.Itoa(number), text: dimStyle.Render(label)}
 	}
 
-	summary := pr.Summary()
+	summary := pr.Summary() + " · " + read
 	text := prStateStyle(pr).Render(label) + "  " + countStyle.Render(summary)
 	if title != "" {
 		room := max(0, w-3-lipgloss.Width(label)-2-lipgloss.Width(summary)-2)
@@ -255,7 +284,7 @@ func (m Model) overviewIssuesLines(key string, w, h int) []string {
 	rows := m.overviewIssueRows(key, w)
 	selected := selectedIssueRow(rows, m.overviewIssueSelected)
 
-	hint := "↑↓ move · enter open the session · o open in the browser · r fetch now · tab view"
+	hint := "↑↓ move · enter open the session · o open in the browser · m mark the PR read · r fetch now · tab view"
 	footer := []string{"", "  " + helpStyle.Render(truncateTo(hint, w-2))}
 	room := max(1, h-len(footer))
 	start := 0
@@ -299,8 +328,8 @@ func selectedIssueRow(rows []issueRow, selected string) int {
 }
 
 // handleIssuesKey moves over the Issues view's selectable rows, opens the
-// selected one in the browser (o), or goes to the session on its branch
-// (enter).
+// selected one in the browser (o), goes to the session on its branch (enter),
+// or marks the selected PR read at its head (m).
 func (m Model) handleIssuesKey(feature, pressed string) (tea.Model, tea.Cmd) {
 	// The width changes only the rows' text, not their keys or links.
 	rows := m.overviewIssueRows(feature, 200)
@@ -321,6 +350,8 @@ func (m Model) handleIssuesKey(feature, pressed string) (tea.Model, tea.Cmd) {
 		return m, openURLCmd(rows[selected].url)
 	case "enter":
 		return m.openIssueSession(feature, rows[selected])
+	case "m":
+		return m.markIssueRowRead(feature, rows[selected])
 	}
 
 	return m, nil

@@ -108,9 +108,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   `tab` / `shift+tab` switch between the feature's views: **Sessions** (above) and **Issues**.
   Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
   with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
-  review decision. PRs of the feature's branches that no issue links to come last. `↑` / `↓`
-  select an issue or a PR, `o` opens it in the browser, and `enter` goes to the session working on
-  its branch. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
+  review decision, and your read mark ("read 11 Dec · 2 commits +14/−3 since", see
+  [ctl.md](ctl.md)). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  select an issue or a PR, `o` opens it in the browser, `enter` goes to the session working on
+  its branch, and `m` marks the selected PR read at its head. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
   overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
   Set where the issues come from with `ym ctl feature set` (see [ctl.md](ctl.md#feature-managers)).
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently

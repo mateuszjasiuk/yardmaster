@@ -1646,6 +1646,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleOverviewTick()
 	case featureFetchedMsg:
 		return m.handleFeatureFetched(msg)
+	case prMarkedMsg:
+		return m.handlePRMarked(msg)
 	case overviewNotesMsg:
 		return m.handleOverviewNotes(msg)
 	case loadingTickMsg:

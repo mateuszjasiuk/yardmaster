@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Kind is an issue's status in the few groups the overview sorts and colours by.
@@ -149,4 +150,63 @@ func (pr PR) StateWord() string {
 	}
 
 	return strings.ToLower(pr.State)
+}
+
+// Since is what came into a PR after a read mark: how many commits and their
+// lines. ByDate: the marked commit is gone (a rebase or a re-sign), so commits
+// authored after the mark count. AtLeast: the PR has more commits than were
+// fetched, so there may be more.
+type Since struct {
+	Commits   int  `json:"commits"`
+	Additions int  `json:"additions"`
+	Deletions int  `json:"deletions"`
+	ByDate    bool `json:"by_date,omitempty"`
+	AtLeast   bool `json:"at_least,omitempty"`
+}
+
+// Since counts the commits after the read mark sha, authored at authored. For
+// a mark at abc whose PR is [a1, abc, d4, e5], that is d4 and e5. When abc is
+// gone after a rebase, it is the commits authored after authored.
+func (pr PR) Since(sha string, authored time.Time) Since {
+	index := slices.IndexFunc(pr.Commits, func(commit Commit) bool { return commit.SHA == sha })
+	if index >= 0 {
+		return sumCommits(pr.Commits[index+1:], Since{})
+	}
+
+	var after []Commit
+	for _, commit := range pr.Commits {
+		if commit.Authored.After(authored) {
+			after = append(after, commit)
+		}
+	}
+	since := Since{ByDate: true}
+	cutOff := pr.CommitCount > len(pr.Commits)
+	if cutOff && len(pr.Commits) > 0 && pr.Commits[0].Authored.After(authored) {
+		since.AtLeast = true
+	}
+
+	return sumCommits(after, since)
+}
+
+// sumCommits adds commits' count and lines to since.
+func sumCommits(commits []Commit, since Since) Since {
+	for _, commit := range commits {
+		since.Commits++
+		since.Additions += commit.Additions
+		since.Deletions += commit.Deletions
+	}
+
+	return since
+}
+
+// HeadAuthored is when the PR's head commit was authored, or zero when it
+// isn't among the fetched commits.
+func (pr PR) HeadAuthored() time.Time {
+	for _, commit := range pr.Commits {
+		if commit.SHA == pr.Head {
+			return commit.Authored
+		}
+	}
+
+	return time.Time{}
 }

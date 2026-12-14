@@ -42,6 +42,10 @@ const (
 	OpFeatureSet  Op = "feature-set"
 	// OpFeatureRename moves Feature to NewName.
 	OpFeatureRename Op = "feature-rename"
+	// OpPRRead marks PR Number in Repo read at SHA (its head when empty);
+	// OpPRUnread forgets the mark.
+	OpPRRead   Op = "pr-read"
+	OpPRUnread Op = "pr-unread"
 )
 
 // Request is one command for the running ym. Worktree is the "repo/name" key
@@ -85,6 +89,9 @@ type Request struct {
 	Change *state.FeatureChange `json:"change,omitempty"`
 	// NewName is feature-rename's new name, without the repo.
 	NewName string `json:"new_name,omitempty"`
+	// Number and SHA are for pr-read and pr-unread.
+	Number int    `json:"number,omitempty"`
+	SHA    string `json:"sha,omitempty"`
 }
 
 // Response is the reply to a Request. OK is false when Error is set.
@@ -131,6 +138,44 @@ type FeatureIssues struct {
 	IssuesProblem string          `json:"issues_problem,omitempty"`
 	PRsProblem    string          `json:"prs_problem,omitempty"`
 	Loading       bool            `json:"loading,omitempty"`
+	// Reads are the user's read marks on these PRs.
+	Reads []PRRead `json:"reads,omitempty"`
+}
+
+// PRRead is the user's read mark on one PR: the commit read up to, when it
+// was marked, and what came into the PR after it.
+type PRRead struct {
+	Number int           `json:"number"`
+	SHA    string        `json:"sha"`
+	At     time.Time     `json:"at"`
+	Since  tracker.Since `json:"since"`
+}
+
+// ReadText is the mark in a few words: "read 11 Dec · 2 commits +14/−3
+// since", "read 11 Dec · nothing new", or "not read" without a mark.
+func ReadText(read *PRRead) string {
+	if read == nil {
+		return "not read"
+	}
+	text := "read " + read.At.Local().Format("2 Jan")
+	since := read.Since
+	if since.Commits == 0 && !since.AtLeast {
+		return text + " · nothing new"
+	}
+	count := pluralCommits(since.Commits)
+	if since.AtLeast {
+		count = "at least " + count
+	}
+
+	return fmt.Sprintf("%s · %s +%d/−%d since", text, count, since.Additions, since.Deletions)
+}
+
+func pluralCommits(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+
+	return fmt.Sprintf("%d commits", n)
 }
 
 // WorktreeInfo is one worktree as the deck sees it, plus its hosted agents.

@@ -137,14 +137,9 @@ func due(tried, now time.Time, every time.Duration, opening bool) bool {
 func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, error) {
 	f := m.state.Features[key]
 	info := m.ctlFeature(key)
-	dir := ""
-	for _, group := range m.groups {
-		if group.Repo.Name == info.Repo {
-			dir = group.Repo.Path
-		}
-	}
-	if dir == "" {
-		return featureFetch{}, fmt.Errorf("no repo %s", info.Repo)
+	dir, err := m.repoDir(info.Repo)
+	if err != nil {
+		return featureFetch{}, err
 	}
 
 	fetch := featureFetch{

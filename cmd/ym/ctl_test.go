@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
-	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 func TestParseCtlArgs(t *testing.T) {
@@ -102,6 +102,22 @@ func TestParseCtlArgsFeatureSetAndRename(t *testing.T) {
 		{"list", "--linear-project", "TOIL"},
 	}
 	for _, args := range refused {
+		if _, _, err := parseCtlArgs(args); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}
+
+func TestParseCtlArgsPR(t *testing.T) {
+	req, _, err := parseCtlArgs([]string{"pr", "read", "allgravy", "#3083", "--sha", "abc123"})
+	if err != nil || req.Op != ctl.OpPRRead || req.Repo != "allgravy" || req.Number != 3083 || req.SHA != "abc123" {
+		t.Fatalf("read: %+v %v", req, err)
+	}
+	req, _, err = parseCtlArgs([]string{"pr", "unread", "allgravy", "3083"})
+	if err != nil || req.Op != ctl.OpPRUnread || req.Number != 3083 {
+		t.Fatalf("unread: %+v %v", req, err)
+	}
+	for _, args := range [][]string{{"pr", "read", "allgravy"}, {"pr", "skim", "r", "1"}, {"pr", "read", "r", "x"}, {"pr", "unread", "r", "1", "--sha", "a"}} {
 		if _, _, err := parseCtlArgs(args); err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
@@ -305,16 +321,18 @@ func TestFormatIssues(t *testing.T) {
 		PRs:        []tracker.PR{{Number: 3083, State: "OPEN", Draft: true, Additions: 410, Deletions: 22}, {Number: 3090, State: "OPEN", Title: "side fix"}},
 		OtherPRs:   []int{3090},
 		PRsProblem: "offline: no network",
+		Reads: []ctl.PRRead{{Number: 3083, SHA: "abc", At: time.Date(2026, 12, 11, 15, 0, 0, 0, time.Local),
+			Since: tracker.Since{Commits: 2, Additions: 14, Deletions: 3}}},
 	}
 
 	want := `issues (Linear "TOIL"; issues fetched 3 min ago, PRs just now):
   failed: offline: no network
   V1
     SCH-1106  In Review  api TOIL module
-      #3083  draft · +410/−22
+      #3083  draft · +410/−22 · read 11 Dec · 2 commits +14/−3 since
       #5 (not fetched)
   other PRs (the feature's branches, on no issue)
-    #3090  open · +0/−0  side fix
+    #3090  open · +0/−0 · not read  side fix
 `
 	if got := formatIssues(issues, now); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

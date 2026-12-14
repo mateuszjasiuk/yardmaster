@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestQueriesNeverAskForPeople(t *testing.T) {
@@ -227,5 +228,38 @@ func TestPRSummary(t *testing.T) {
 	pr := PR{State: "OPEN", Draft: true, Additions: 410, Deletions: 22, Files: 5, FilesViewed: 2, Review: "APPROVED"}
 	if got, want := pr.Summary(), "draft · +410/−22 · 2/5 files viewed · approved"; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+func TestSinceCountsCommitsAfterTheMark(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 10, 0, 0, 0, time.UTC) }
+	pr := PR{CommitCount: 4, Commits: []Commit{
+		{SHA: "a1", Authored: day(9), Additions: 100},
+		{SHA: "abc", Authored: day(10), Additions: 50},
+		{SHA: "d4", Authored: day(11), Additions: 10, Deletions: 2},
+		{SHA: "e5", Authored: day(12), Additions: 4, Deletions: 1},
+	}}
+
+	if got := pr.Since("abc", day(10)); got != (Since{Commits: 2, Additions: 14, Deletions: 3}) {
+		t.Errorf("mark found: %+v", got)
+	}
+	if got := pr.Since("e5", day(12)); got.Commits != 0 {
+		t.Errorf("mark at the head: %+v", got)
+	}
+
+	// After a re-sign every SHA is new, but the authored dates stay.
+	rebased := pr
+	rebased.Commits = slices.Clone(pr.Commits)
+	for i := range rebased.Commits {
+		rebased.Commits[i].SHA += "-signed"
+	}
+	if got := rebased.Since("abc", day(10)); got != (Since{Commits: 2, Additions: 14, Deletions: 3, ByDate: true}) {
+		t.Errorf("rebased: %+v", got)
+	}
+
+	// Only the newest commits were fetched, all after the mark: there may be more.
+	cut := PR{CommitCount: 150, Commits: pr.Commits[2:]}
+	if got := cut.Since("gone", day(10)); !got.AtLeast || got.Commits != 2 {
+		t.Errorf("cut off: %+v", got)
 	}
 }

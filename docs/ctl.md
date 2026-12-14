@@ -131,6 +131,18 @@ see [config.md](config.md)) or a GitHub parent issue, whose sub-issues are its i
 clears the other; `feature new` takes the same flags. ym fetches the issues, and the PRs they link
 to, only for the feature on the overview, and never asks for people (authors, assignees).
 
+```sh
+ym ctl pr read allgravy 3083               # you have read #3083 up to its head
+ym ctl pr read allgravy 3083 --sha 7025653 # … up to that commit
+ym ctl pr unread allgravy 3083
+```
+
+A read mark keeps the commit, its authored date and when it was marked, in ym's state on this
+machine. The overview and `feature show` then say what came into the PR since: "read 11 Dec · 2
+commits +14/−3 since". A rebase or a re-sign gives every commit a new SHA but keeps its authored
+date, so after one ym counts the commits authored after the mark. A coordinator marks a PR read
+after the user's tour and grill.
+
 `ym ctl list` marks each member with `feature=abc-100`, and the manager with
 `feature=abc-100 manager`. A removed worktree drops out of its feature's list. Features are kept in
 ym's state file, on this machine only.

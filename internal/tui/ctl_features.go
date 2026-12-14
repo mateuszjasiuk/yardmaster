@@ -251,7 +251,7 @@ func (m Model) ctlFeatureShow(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	}
 
 	fetch, fetchErr := m.startFeatureFetch(key, true)
-	name := trackerName(m.state.Features[key])
+	name, reads := trackerName(m.state.Features[key]), m.featureReads(key)
 	overview.Issues = m.featureIssues(key)
 	return m, func() tea.Msg {
 		readFeatureQuestions(&overview)
@@ -264,7 +264,7 @@ func (m Model) ctlFeatureShow(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		go func() { done <- runFeatureFetch(context.Background(), fetch) }()
 		select {
 		case msg := <-done:
-			overview.Issues = issuesReport(name, entry.with(msg, time.Now()))
+			overview.Issues = issuesReport(name, entry.with(msg, time.Now()), reads)
 			p.Reply(ctl.Response{OK: true, Overview: &overview})
 			return msg
 		case <-time.After(featureShowWait):

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
@@ -51,7 +52,7 @@ func TestIssuesViewListsMilestonesIssuesAndPRs(t *testing.T) {
 		"#11  open · +0/−0 · 1/4 files viewed",
 		"SCH-2  Todo         web",
 		"Other PRs",
-		"#12  merged · +0/−0  side fix",
+		"#12  merged · +0/−0 · not read  side fix",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -115,5 +116,56 @@ func TestCtlFeatureShowReportsTheLastFetch(t *testing.T) {
 	issues := overview.Issues
 	if issues.Tracker != `Linear "TOIL"` || len(issues.Groups) != 1 || len(issues.OtherPRs) != 1 || issues.OtherPRs[0] != 12 {
 		t.Fatalf("issues = %+v", issues)
+	}
+}
+
+func TestMarkingAPRReadShowsWhatCameAfter(t *testing.T) {
+	m := issuesModel(t)
+	authored := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	entry := m.featureBoards["r/f"]
+	pr := entry.prs[11]
+	pr.Head, pr.CommitCount = "abc", 1
+	pr.Commits = []tracker.Commit{{SHA: "abc", Authored: authored}}
+	entry.prs[11] = pr
+	m.featureBoards["r/f"] = entry
+	m.overviewIssueSelected = "pr:11"
+
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m = mm.(Model)
+	mark, ok := m.state.PRReadOf("r", 11)
+	if !ok || mark.SHA != "abc" || !mark.Authored.Equal(authored) {
+		t.Fatalf("mark = %+v %v", mark, ok)
+	}
+	if got := plainOverview(m); !strings.Contains(got, "· nothing new") || !strings.Contains(got, "#12  merged · +0/−0 · not read") {
+		t.Fatalf("after marking:\n%s", got)
+	}
+
+	// A re-sign gives the read commit a new SHA, and a fix commit comes after it.
+	pr.Head, pr.CommitCount = "fix", 2
+	pr.Commits = []tracker.Commit{
+		{SHA: "abc-signed", Authored: authored},
+		{SHA: "fix", Authored: authored.Add(time.Hour), Additions: 7, Deletions: 1},
+	}
+	m.featureBoards["r/f"].prs[11] = pr
+	if got := plainOverview(m); !strings.Contains(got, "1 commit +7/−1 since") {
+		t.Fatalf("after a re-sign and a fix:\n%s", got)
+	}
+
+	m, resp := ctlDo(t, m, ctl.Request{Op: ctl.OpPRUnread, Repo: "r", Number: 11})
+	if _, still := m.state.PRReadOf("r", 11); !resp.OK || still {
+		t.Fatalf("unread: %+v", resp)
+	}
+	if _, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpPRUnread, Repo: "r", Number: 11}); resp.OK {
+		t.Fatal("unread without a mark should say so")
+	}
+}
+
+func TestReadMarkAtTakesAShortSHA(t *testing.T) {
+	pr := tracker.PR{Number: 5, Head: "ffff", Commits: []tracker.Commit{{SHA: "abc123456"}, {SHA: "ffff"}}}
+	if mark, err := readMarkAt(pr, "abc1"); err != nil || mark.SHA != "abc123456" {
+		t.Fatalf("mark = %+v %v", mark, err)
+	}
+	if _, err := readMarkAt(pr, "zzz"); err == nil {
+		t.Fatal("a SHA the PR doesn't have should be refused")
 	}
 }
