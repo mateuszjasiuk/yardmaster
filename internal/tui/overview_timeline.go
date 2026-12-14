@@ -227,8 +227,8 @@ func timelineLabelStyle(task gantt.Task, kinds map[string]tracker.Kind) lipgloss
 
 // timelineBar is one task's row of day cells, dayW columns each: the bar on
 // its days, a diamond for a milestone, and a dotted line on today. A task
-// with an actual span splits the row: the plan in the top half of each cell,
-// the days it really took in the bottom half.
+// with an actual span splits the row: the plan in white in the top half of
+// each cell, the days it really took in the bottom half in style's colour.
 func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, style lipgloss.Style, actual *timelineSpan) string {
 	var b strings.Builder
 	for _, day := range days {
@@ -240,11 +240,11 @@ func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, styl
 		case actual == nil && inPlan:
 			b.WriteString(style.Render(strings.Repeat("█", dayW)))
 		case inPlan && inActual:
-			b.WriteString(style.Background(cFg).Render(strings.Repeat("▀", dayW)))
+			b.WriteString(planStyle.Background(style.GetForeground()).Render(strings.Repeat("▀", dayW)))
 		case inPlan:
-			b.WriteString(style.Render(strings.Repeat("▀", dayW)))
+			b.WriteString(planStyle.Render(strings.Repeat("▀", dayW)))
 		case inActual:
-			b.WriteString(actualStyle.Render(strings.Repeat("▄", dayW)))
+			b.WriteString(style.Render(strings.Repeat("▄", dayW)))
 		case day.Format("2006-01-02") == today:
 			b.WriteString(accentStyle.Render(padLine("┊", dayW)))
 		default:
@@ -255,8 +255,8 @@ func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, styl
 	return b.String()
 }
 
-// actualStyle draws the days work on an issue really took.
-var actualStyle = lipgloss.NewStyle().Foreground(cFg)
+// planStyle draws the plan's half of a task that has started.
+var planStyle = lipgloss.NewStyle().Foreground(cFg)
 
 // timelineSpan is the days work on an issue really took, both included, as
 // the chart's days (midnight UTC).
@@ -342,7 +342,7 @@ func timelineLegend() []string {
 		entries = append(entries, item.style.Render("█")+" "+countStyle.Render(item.name))
 	}
 
-	entries = append(entries, countStyle.Render("▀")+" "+countStyle.Render("plan (top half)"), actualStyle.Render("▄")+" "+countStyle.Render("actual"))
+	entries = append(entries, planStyle.Render("▀")+" "+countStyle.Render("plan"), countStyle.Render("▄")+" "+countStyle.Render("actual, in its status colour"))
 
 	return append(entries, accentStyle.Render("┊")+" "+countStyle.Render("today"))
 }
