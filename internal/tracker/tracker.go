@@ -59,6 +59,14 @@ type Issue struct {
 	Kind      Kind    `json:"kind"`
 	Milestone string  `json:"milestone,omitempty"`
 	PRs       []PRRef `json:"prs,omitempty"`
+	// Branch is the git branch the tracker suggests for the issue
+	// ("sch-1102-core-toil-month-calculation"); "" when it has none.
+	Branch string `json:"branch,omitempty"`
+	// Started and Completed are when work on the issue really began and
+	// ended (done or canceled); zero when it hasn't, or the tracker doesn't
+	// say. Only Linear says.
+	Started   time.Time `json:"started,omitzero"`
+	Completed time.Time `json:"completed,omitzero"`
 }
 
 // PRRef is a PR an issue links to. Repo is "owner/name" in lower case.

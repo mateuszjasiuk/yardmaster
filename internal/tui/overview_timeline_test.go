@@ -97,3 +97,49 @@ func TestTimelineSaysWhenItsColoursAreNotLive(t *testing.T) {
 		t.Fatalf("the note should show, wrapped in the timeline box:\n%s", got)
 	}
 }
+
+func TestIssueSpansRunFromStartToDoneOrToday(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.Local)
+	board := tracker.Board{Issues: []tracker.Issue{
+		{ID: "SCH-1", Started: time.Date(2026, 12, 9, 18, 0, 0, 0, time.Local), Completed: time.Date(2026, 12, 11, 10, 0, 0, 0, time.Local)},
+		{ID: "SCH-2", Kind: tracker.KindProgress, Started: time.Date(2026, 12, 10, 8, 0, 0, 0, time.Local)},
+		{ID: "SCH-3"},
+		{ID: "SCH-4", Kind: tracker.KindTodo, Started: time.Date(2026, 12, 10, 8, 0, 0, 0, time.Local)},
+	}}
+
+	spans := issueSpans(board, now)
+	day := func(dayOfMonth int) time.Time { return time.Date(2026, 12, dayOfMonth, 0, 0, 0, 0, time.UTC) }
+	if got := spans["SCH-1"]; !got.start.Equal(day(9)) || !got.end.Equal(day(11)) {
+		t.Errorf("SCH-1 = %v–%v, want 9–11 Dec", got.start, got.end)
+	}
+	if got := spans["SCH-2"]; !got.end.Equal(day(14)) {
+		t.Errorf("SCH-2 still runs, so it should end today, got %v", got.end)
+	}
+	if _, found := spans["SCH-3"]; found {
+		t.Error("SCH-3 hasn't started, so it has no span")
+	}
+	if _, found := spans["SCH-4"]; found {
+		t.Error("SCH-4 went back to Todo, so its old start draws nothing")
+	}
+}
+
+func TestTimelineBarSplitsPlanAndActual(t *testing.T) {
+	day := func(dayOfMonth int) time.Time { return time.Date(2026, 12, dayOfMonth, 0, 0, 0, 0, time.UTC) }
+	days := []time.Time{day(7), day(8), day(9), day(10)}
+	task := gantt.Task{Start: day(8), End: day(9)}
+
+	planned := ansi.Strip(timelineBar(task, days, 1, "", liveStyle, nil))
+	if planned != " ██ " {
+		t.Errorf("without an actual span the plan is a full bar: %q", planned)
+	}
+	// Planned 8–9, built 9–10: a day late.
+	actual := &timelineSpan{start: day(9), end: day(10)}
+	split := timelineBar(task, days, 1, "", liveStyle, actual)
+	if got := ansi.Strip(split); got != " ▀▀▄" {
+		t.Errorf("plan on top, actual below: %q", got)
+	}
+	both := liveStyle.Background(cFg).Render("▀")
+	if !strings.Contains(split, both) || strings.Count(split, both) != 1 {
+		t.Errorf("only 9 Dec is in both, so only it should have the actual's background: %q", split)
+	}
+}

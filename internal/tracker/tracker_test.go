@@ -35,7 +35,7 @@ const linearProjectFixture = `{"data":{"projects":{"nodes":[{"id":"p1","name":"T
 "projectMilestones":{"nodes":[{"name":"V2","sortOrder":2},{"name":"V1","sortOrder":1}]}}]}}}`
 
 const linearIssuesFixture = `{"data":{"project":{"issues":{"pageInfo":{"hasNextPage":false,"endCursor":"c1"},"nodes":[
- {"identifier":"SCH-1106","title":"api TOIL module","url":"https://linear.app/x/issue/SCH-1106","state":{"name":"In Review","type":"started"},
+ {"identifier":"SCH-1106","title":"api TOIL module","url":"https://linear.app/x/issue/SCH-1106","branchName":"sch-1106-api-toil-module","startedAt":"2026-12-09T08:30:00.000Z","state":{"name":"In Review","type":"started"},
   "projectMilestone":{"name":"V1"},"attachments":{"nodes":[
    {"url":"https://github.com/ButterSolutions/allgravy/pull/3083"},
    {"url":"https://github.com/buttersolutions/allgravy/pull/3083#issuecomment-1"},
@@ -55,7 +55,7 @@ func TestLinearProjectReadsMilestonesAndIssues(t *testing.T) {
 	}
 	first := board.Issues[0]
 	want := []PRRef{{Repo: "buttersolutions/allgravy", Number: 3083}}
-	if first.Kind != KindReview || first.Milestone != "V1" || !slices.Equal(first.PRs, want) {
+	if first.Kind != KindReview || first.Milestone != "V1" || first.Branch != "sch-1106-api-toil-module" || first.Started.Day() != 9 || !first.Completed.IsZero() || !slices.Equal(first.PRs, want) {
 		t.Errorf("SCH-1106 = %+v; want review, V1 and one PR (the same PR linked twice)", first)
 	}
 	if board.Issues[1].Milestone != "" || board.Issues[1].Kind != KindTodo {
@@ -111,6 +111,21 @@ func TestLinearProjectStopsWithoutACursor(t *testing.T) {
 	board, err := linear.Project(context.Background(), "TOIL")
 	if err != nil || len(board.Issues) != 1 {
 		t.Fatalf("issues = %d, err = %v; want the one page once", len(board.Issues), err)
+	}
+}
+
+func TestLinearIssueEndsWhenDoneElseWhenCanceled(t *testing.T) {
+	canceled := linearIssue{Identifier: "SCH-9"}
+	canceledAt := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	canceled.CanceledAt = &canceledAt
+	if got := linearBoardIssue(canceled).Completed; !got.Equal(canceledAt) {
+		t.Errorf("a canceled issue should end when it was canceled, got %v", got)
+	}
+
+	completedAt := canceledAt.AddDate(0, 0, 1)
+	canceled.CompletedAt = &completedAt
+	if got := linearBoardIssue(canceled).Completed; !got.Equal(completedAt) {
+		t.Errorf("completedAt should win, got %v", got)
 	}
 }
 

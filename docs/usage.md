@@ -114,7 +114,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
   with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
   review decision, and your read mark ("read 11 Dec · 2 commits +14/−3 since", see
-  [ctl.md](ctl.md)). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  [ctl.md](ctl.md)). At the right end of an issue's row is the feature's session working on it, with its stage
+  ("Graveler · review"), also before it has a PR: the session on the branch Linear suggests for
+  the issue, else on one of its PRs' branches, else on a branch named after the issue
+  (`sch-1102-…`, `12-…`). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
   select an issue or a PR, `o` opens it in the browser, `enter` goes to the session working on
   its branch, and `m` marks the selected PR read at its head. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
   overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
@@ -125,7 +128,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   (weekends left out when the chart says `excludes weekends`), sections as in the chart, a `◆` for
   a milestone and `┊` for today. A bar whose label starts with a ticket id takes its colour from
   that issue's live status (done, in review, in progress); other bars use the chart's own `done`
-  and `active` tags. Work not started on the critical path (`crit`) is red. `↑` / `↓` scroll. The
+  and `active` tags. Work not started on the critical path (`crit`) is red. For an issue Linear says has started, the row shows the plan
+  in the top half of each cell and what really happened in the bottom half (white): from the day
+  it went In Progress to the day it was done or canceled, or to today while it runs. So a bar
+  whose white half sits to the right of the plan ran late. `↑` / `↓` scroll. The
   file is read again within 2 s of a change. ym understands `dateFormat YYYY-MM-DD` and tasks with
   a start date and an end date or a length (`3d`); a task it can't read is named at the top.
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
