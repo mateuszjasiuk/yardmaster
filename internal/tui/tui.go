@@ -5707,7 +5707,7 @@ func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if !fromCtl {
 		return m, nil
 	}
-	m, answer := m.answerCtlRemove(removeKey, "ym ctl remove "+removeKey+": the user chose not to remove it.", false)
+	m, answer := m.answerCtlRemove(removeKey, "the user chose not to remove it.", false)
 
 	return m, answer
 }

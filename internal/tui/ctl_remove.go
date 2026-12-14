@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -57,7 +58,7 @@ func (m Model) ctlRemove(p *ctl.Pending) (tea.Model, tea.Cmd) {
 
 	key := wsKey(it.repo.Name, it.view.WT.Name)
 	request := ctlRemoveRequest{key: key, requester: m.ctlRequester(p.Req.AgentToken)}
-	if !m.ctlRemoveQueued(request) {
+	if !slices.Contains(m.ctlRemoves, request) {
 		m.ctlRemoves = append(m.ctlRemoves, request)
 	}
 	reply := "asked the user to confirm removing " + key + "; check `ym ctl list` later to see whether it is gone"
@@ -85,7 +86,7 @@ func (m Model) handleCtlRemoveTick() (tea.Model, tea.Cmd) {
 	if _, exists := m.activeByKey(first.key); !exists {
 		// Removed some other way while it waited, or gone from disk.
 		var answer tea.Cmd
-		m, answer = m.answerCtlRemove(first.key, "ym ctl remove "+first.key+": the worktree no longer exists, so there was nothing to remove.", false)
+		m, answer = m.answerCtlRemove(first.key, "the worktree no longer exists, so there was nothing to remove.", false)
 		return m, tea.Batch(answer, m.waitForCtlRemove())
 	}
 	m = m.showCtlRemove()
@@ -131,9 +132,10 @@ func (m *Model) waitForCtlRemove() tea.Cmd {
 }
 
 // answerCtlRemove drops every waiting request to remove key and sends each
-// requester text through its send queue. A requester whose own worktree was
+// requester the answer through its send queue, e.g. "ym ctl remove r/b: the
+// user chose not to remove it." A requester whose own worktree was
 // removed gets nothing: there is no one left to read it.
-func (m Model) answerCtlRemove(key, text string, removed bool) (Model, tea.Cmd) {
+func (m Model) answerCtlRemove(key, answer string, removed bool) (Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	var waiting []ctlRemoveRequest
 	for _, request := range m.ctlRemoves {
@@ -145,7 +147,7 @@ func (m Model) answerCtlRemove(key, text string, removed bool) (Model, tea.Cmd) 
 			continue
 		}
 		var send tea.Cmd
-		m, send, _ = m.enqueue(request.requester, text)
+		m, send, _ = m.enqueue(request.requester, "ym ctl remove "+key+": "+answer)
 		cmds = append(cmds, send)
 	}
 	m.ctlRemoves = waiting
@@ -164,18 +166,17 @@ func (m Model) removeDone(msg removeDoneMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(m.loadCmd(), answer, m.waitForCtlRemove())
 }
 
-// removeOutcome is the message a requester gets once the removal ended, e.g.
-// "ym ctl remove r/b: the user removed it and kept its branch."
+// removeOutcome is the answer a requester gets once the removal ended, e.g.
+// "the user removed it and kept its branch."
 func removeOutcome(msg removeDoneMsg) string {
-	prefix := "ym ctl remove " + msg.key + ": "
 	if msg.err != nil {
-		return prefix + "the user confirmed, but removing failed: " + msg.err.Error()
+		return "the user confirmed, but removing failed: " + msg.err.Error()
 	}
 	if msg.deleteBranch {
-		return prefix + "the user removed it and deleted its branch."
+		return "the user removed it and deleted its branch."
 	}
 
-	return prefix + "the user removed it and kept its branch."
+	return "the user removed it and kept its branch."
 }
 
 // ctlRequester is the worktree of the agent session token names, or "" when
@@ -190,18 +191,6 @@ func (m Model) ctlRequester(token string) string {
 	}
 
 	return key
-}
-
-// ctlRemoveQueued reports whether the same session already asked to remove
-// the same worktree.
-func (m Model) ctlRemoveQueued(request ctlRemoveRequest) bool {
-	for _, waiting := range m.ctlRemoves {
-		if waiting == request {
-			return true
-		}
-	}
-
-	return false
 }
 
 // firstCtlRemove is the oldest waiting remove request.
