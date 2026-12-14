@@ -34,7 +34,7 @@ const (
 		`projectMilestones(first:50){nodes{name sortOrder}}}}}`
 	linearIssuesQuery = `query($id:String!,$after:String){project(id:$id){issues(first:100,after:$after){` +
 		`pageInfo{hasNextPage endCursor} ` +
-		`nodes{identifier title url branchName state{name type} projectMilestone{name} attachments(first:10){nodes{url}}}}}}`
+		`nodes{identifier title url branchName startedAt completedAt canceledAt state{name type} projectMilestone{name} attachments(first:10){nodes{url}}}}}}`
 	// linearIssuePages caps a project at 1,000 issues.
 	linearIssuePages = 10
 )
@@ -244,11 +244,14 @@ type linearMilestone struct {
 }
 
 type linearIssue struct {
-	Identifier string `json:"identifier"`
-	Title      string `json:"title"`
-	URL        string `json:"url"`
-	BranchName string `json:"branchName"`
-	State      struct {
+	Identifier  string     `json:"identifier"`
+	Title       string     `json:"title"`
+	URL         string     `json:"url"`
+	BranchName  string     `json:"branchName"`
+	StartedAt   *time.Time `json:"startedAt"`
+	CompletedAt *time.Time `json:"completedAt"`
+	CanceledAt  *time.Time `json:"canceledAt"`
+	State       struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
 	} `json:"state"`
@@ -368,6 +371,15 @@ func linearBoardIssue(issue linearIssue) Issue {
 	}
 	if issue.Milestone != nil {
 		out.Milestone = issue.Milestone.Name
+	}
+	if issue.StartedAt != nil {
+		out.Started = *issue.StartedAt
+	}
+	if issue.CompletedAt != nil {
+		out.Completed = *issue.CompletedAt
+	}
+	if issue.CanceledAt != nil && out.Completed.IsZero() {
+		out.Completed = *issue.CanceledAt
 	}
 	for _, attachment := range issue.Attachments.Nodes {
 		if pr, ok := prFromURL(attachment.URL); ok && !slices.Contains(out.PRs, pr) {

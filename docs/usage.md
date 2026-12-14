@@ -128,7 +128,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   (weekends left out when the chart says `excludes weekends`), sections as in the chart, a `◆` for
   a milestone and `┊` for today. A bar whose label starts with a ticket id takes its colour from
   that issue's live status (done, in review, in progress); other bars use the chart's own `done`
-  and `active` tags. Work not started on the critical path (`crit`) is red. `↑` / `↓` scroll. The
+  and `active` tags. Work not started on the critical path (`crit`) is red. For an issue Linear says has started, the row shows the plan
+  in the top half of each cell and what really happened in the bottom half (white): from the day
+  it went In Progress to the day it was done or canceled, or to today while it runs. So a bar
+  whose white half sits to the right of the plan ran late. `↑` / `↓` scroll. The
   file is read again within 2 s of a change. ym understands `dateFormat YYYY-MM-DD` and tasks with
   a start date and an end date or a length (`3d`); a task it can't read is named at the top.
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently

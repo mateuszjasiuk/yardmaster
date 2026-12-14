@@ -97,3 +97,40 @@ func TestTimelineSaysWhenItsColoursAreNotLive(t *testing.T) {
 		t.Fatalf("the note should show, wrapped in the timeline box:\n%s", got)
 	}
 }
+
+func TestIssueSpansRunFromStartToDoneOrToday(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.Local)
+	board := tracker.Board{Issues: []tracker.Issue{
+		{ID: "SCH-1", Started: time.Date(2026, 12, 9, 18, 0, 0, 0, time.Local), Completed: time.Date(2026, 12, 11, 10, 0, 0, 0, time.Local)},
+		{ID: "SCH-2", Started: time.Date(2026, 12, 10, 8, 0, 0, 0, time.Local)},
+		{ID: "SCH-3"},
+	}}
+
+	spans := issueSpans(board, now)
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	if got := spans["SCH-1"]; !got.start.Equal(day(9)) || !got.end.Equal(day(11)) {
+		t.Errorf("SCH-1 = %v–%v, want 9–11 Dec", got.start, got.end)
+	}
+	if got := spans["SCH-2"]; !got.end.Equal(day(14)) {
+		t.Errorf("SCH-2 still runs, so it should end today, got %v", got.end)
+	}
+	if _, found := spans["SCH-3"]; found {
+		t.Error("SCH-3 hasn't started, so it has no span")
+	}
+}
+
+func TestTimelineBarSplitsPlanAndActual(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	days := []time.Time{day(7), day(8), day(9), day(10)}
+	task := gantt.Task{Start: day(8), End: day(9)}
+
+	planned := ansi.Strip(timelineBar(task, days, 1, "", liveStyle, nil))
+	if planned != " ██ " {
+		t.Errorf("without an actual span the plan is a full bar: %q", planned)
+	}
+	// Planned 8–9, built 9–10: a day late.
+	actual := &timelineSpan{start: day(9), end: day(10)}
+	if got := ansi.Strip(timelineBar(task, days, 1, "", liveStyle, actual)); got != " ▀▀▄" {
+		t.Errorf("plan on top, actual below: %q", got)
+	}
+}

@@ -113,6 +113,7 @@ func (m Model) overviewTimelineBox(key string, w int) overviewBox {
 	}
 	today := time.Now().Format("2006-01-02")
 	kinds := issueKinds(m.featureBoards[key].board)
+	spans := issueSpans(m.featureBoards[key].board, time.Now())
 
 	box.head = wrapHints("", timelineLegend(), w)
 	if note := m.timelineColourNote(key); note != "" {
@@ -131,7 +132,9 @@ func (m Model) overviewTimelineBox(key string, w int) overviewBox {
 		}
 		for _, task := range section.Tasks {
 			label := padLine(timelineLabelStyle(task, kinds).Render(truncateTo(task.Label, labelW)), labelW)
-			box.lines = append(box.lines, "  "+label+" "+timelineBar(task, days, dayW, today, timelineStyle(task, kinds)))
+			actual := taskSpan(task, spans)
+			bar := timelineBar(task, days, dayW, today, timelineStyle(task, kinds), actual)
+			box.lines = append(box.lines, "  "+label+" "+bar)
 		}
 	}
 
@@ -223,16 +226,25 @@ func timelineLabelStyle(task gantt.Task, kinds map[string]tracker.Kind) lipgloss
 }
 
 // timelineBar is one task's row of day cells, dayW columns each: the bar on
-// its days, a diamond for a milestone, and a dotted line on today.
-func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, style lipgloss.Style) string {
+// its days, a diamond for a milestone, and a dotted line on today. A task
+// with an actual span splits the row: the plan in the top half of each cell,
+// the days it really took in the bottom half.
+func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, style lipgloss.Style, actual *timelineSpan) string {
 	var b strings.Builder
 	for _, day := range days {
-		inTask := !day.Before(task.Start) && !day.After(task.End)
+		inPlan := !day.Before(task.Start) && !day.After(task.End)
+		inActual := actual != nil && !day.Before(actual.start) && !day.After(actual.end)
 		switch {
-		case task.Milestone && inTask:
+		case task.Milestone && inPlan:
 			b.WriteString(style.Render(padLine("◆", dayW)))
-		case inTask:
+		case actual == nil && inPlan:
 			b.WriteString(style.Render(strings.Repeat("█", dayW)))
+		case inPlan && inActual:
+			b.WriteString(style.Background(cFg).Render(strings.Repeat("▀", dayW)))
+		case inPlan:
+			b.WriteString(style.Render(strings.Repeat("▀", dayW)))
+		case inActual:
+			b.WriteString(actualStyle.Render(strings.Repeat("▄", dayW)))
 		case day.Format("2006-01-02") == today:
 			b.WriteString(accentStyle.Render(padLine("┊", dayW)))
 		default:
@@ -241,6 +253,54 @@ func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, styl
 	}
 
 	return b.String()
+}
+
+// actualStyle draws the days work on an issue really took.
+var actualStyle = lipgloss.NewStyle().Foreground(cFg)
+
+// timelineSpan is the days work on an issue really took, both included, as
+// the chart's days (midnight UTC).
+type timelineSpan struct{ start, end time.Time }
+
+// issueSpans is each started issue's span by its id: from the day it started
+// to the day it was done or canceled, or to today while it runs. For example,
+// started Wed 9 Dec 18:00 and done Fri 11 Dec 10:00 is 9–11 Dec.
+func issueSpans(board tracker.Board, now time.Time) map[string]timelineSpan {
+	spans := map[string]timelineSpan{}
+	for _, issue := range board.Issues {
+		if issue.Started.IsZero() {
+			continue
+		}
+		end := now
+		if !issue.Completed.IsZero() {
+			end = issue.Completed
+		}
+		spans[issue.ID] = timelineSpan{start: chartDay(issue.Started), end: chartDay(end)}
+	}
+
+	return spans
+}
+
+// taskSpan is the actual span of the task's ticket, or nil when there is
+// none: no ticket, not started yet, or a milestone.
+func taskSpan(task gantt.Task, spans map[string]timelineSpan) *timelineSpan {
+	if task.Milestone || task.Ticket == "" {
+		return nil
+	}
+	span, found := spans[task.Ticket]
+	if !found {
+		return nil
+	}
+
+	return &span
+}
+
+// chartDay is the day of instant at on this machine's clock, kept as the
+// chart keeps its days: midnight UTC.
+func chartDay(at time.Time) time.Time {
+	local := at.Local()
+
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 // timelineAxis labels the days: the day of the month when a cell has room
@@ -276,6 +336,8 @@ func timelineLegend() []string {
 	for _, item := range items {
 		entries = append(entries, item.style.Render("█")+" "+countStyle.Render(item.name))
 	}
+
+	entries = append(entries, nameStyle.Render("▀")+" "+countStyle.Render("plan"), actualStyle.Render("▄")+" "+countStyle.Render("actual"))
 
 	return append(entries, accentStyle.Render("┊")+" "+countStyle.Render("today"))
 }
