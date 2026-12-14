@@ -79,6 +79,9 @@ func TestCtlRemoveWaitsUntilTheUserStopsTyping(t *testing.T) {
 	if m.mode != modeNormal || len(m.ctlRemoves) != 1 {
 		t.Fatalf("a typing user should not get the panel yet: mode %v, waiting %v", m.mode, m.ctlRemoves)
 	}
+	if !m.ctlRemoveWaiting {
+		t.Fatal("the returned model should know a look is scheduled, or a second tick loop starts")
+	}
 
 	m.lastKeyAt = time.Now().Add(-ctlRemoveQuiet)
 	mm, _ := m.handleCtlRemoveTick()

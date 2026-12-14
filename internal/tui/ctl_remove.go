@@ -68,11 +68,12 @@ func (m Model) ctlRemove(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	p.Reply(ctl.Response{OK: true, Message: reply})
 
 	m = m.showCtlRemove()
+	wait := m.waitForCtlRemove()
 	if m.mode == modeConfirmRemove {
-		return m, m.waitForCtlRemove()
+		return m, wait
 	}
 
-	return m, tea.Batch(m.flashCmd("ym ctl asks to remove "+key), m.waitForCtlRemove())
+	return m, tea.Batch(m.flashCmd("ym ctl asks to remove "+key), wait)
 }
 
 // handleCtlRemoveTick opens the panel for the first waiting request if the
@@ -87,11 +88,13 @@ func (m Model) handleCtlRemoveTick() (tea.Model, tea.Cmd) {
 		// Removed some other way while it waited, or gone from disk.
 		var answer tea.Cmd
 		m, answer = m.answerCtlRemove(first.key, "the worktree no longer exists, so there was nothing to remove.", false)
-		return m, tea.Batch(answer, m.waitForCtlRemove())
+		wait := m.waitForCtlRemove()
+		return m, tea.Batch(answer, wait)
 	}
 	m = m.showCtlRemove()
+	wait := m.waitForCtlRemove()
 
-	return m, m.waitForCtlRemove()
+	return m, wait
 }
 
 // showCtlRemove opens the remove panel for the first waiting request when the
@@ -121,7 +124,9 @@ func (m Model) showCtlRemove() Model {
 }
 
 // waitForCtlRemove schedules the next look for a quiet moment while remove
-// requests wait, unless one is already scheduled.
+// requests wait, unless one is already scheduled. Call it before the return
+// statement: in `return m, m.waitForCtlRemove()` Go may copy m before the call
+// sets ctlRemoveWaiting, and a second tick loop would start.
 func (m *Model) waitForCtlRemove() tea.Cmd {
 	if len(m.ctlRemoves) == 0 || m.ctlRemoveWaiting {
 		return nil
@@ -163,7 +168,9 @@ func (m Model) removeDone(msg removeDoneMsg) (tea.Model, tea.Cmd) {
 	}
 	m, answer := m.answerCtlRemove(msg.key, removeOutcome(msg), msg.err == nil)
 
-	return m, tea.Batch(m.loadCmd(), answer, m.waitForCtlRemove())
+	wait := m.waitForCtlRemove()
+
+	return m, tea.Batch(m.loadCmd(), answer, wait)
 }
 
 // removeOutcome is the answer a requester gets once the removal ended, e.g.
