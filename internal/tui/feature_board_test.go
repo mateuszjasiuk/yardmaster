@@ -22,6 +22,12 @@ func TestCtlFeatureSetAndRename(t *testing.T) {
 	if _, kept := m.featureBoards["r/f"]; kept {
 		t.Fatal("a new tracker should forget the old fetch")
 	}
+	m.featureBoards["r/f"] = featureBoard{loading: true}
+	notes := "~/notae/f2"
+	m, _ = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureSet, Feature: "r/f", Change: &state.FeatureChange{Notes: &notes}})
+	if !m.featureBoards["r/f"].loading {
+		t.Fatal("a new notes folder should keep the running fetch")
+	}
 
 	if _, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureSet, Feature: "r/f"}); resp.OK {
 		t.Fatal("a feature-set request without a change should be refused")

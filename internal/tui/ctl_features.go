@@ -112,11 +112,14 @@ func (m Model) ctlFeatureSet(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(fmt.Errorf("feature set needs something to change (--notes, --linear-project, --github-issue, --timeline)"))
 		return m, nil
 	}
+	before := trackerName(m.state.Features[p.Req.Feature])
 	if err := m.state.SetFeature(p.Req.Feature, *p.Req.Change); err != nil {
 		p.Fail(err)
 		return m, nil
 	}
-	delete(m.featureBoards, p.Req.Feature)
+	if trackerName(m.state.Features[p.Req.Feature]) != before {
+		delete(m.featureBoards, p.Req.Feature)
+	}
 
 	p.Reply(ctl.Response{OK: true, Message: "updated feature " + p.Req.Feature})
 	return m, m.writeStateCmd()
