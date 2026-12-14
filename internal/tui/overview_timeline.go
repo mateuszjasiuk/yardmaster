@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/config"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
@@ -113,9 +114,11 @@ func (m Model) overviewTimelineBox(key string, w int) overviewBox {
 	today := time.Now().Format("2006-01-02")
 	kinds := issueKinds(m.featureBoards[key].board)
 
-	box.head = []string{"  " + timelineLegend()}
+	box.head = wrapHints("", timelineLegend(), w)
 	if note := m.timelineColourNote(key); note != "" {
-		box.head = append(box.head, "  "+dimStyle.Render(truncateTo(note, w-2)))
+		for _, line := range strings.Split(ansi.Wrap(note, max(10, w-2), ""), "\n") {
+			box.head = append(box.head, "  "+dimStyle.Render(line))
+		}
 	}
 	for _, problem := range chart.Problems {
 		box.head = append(box.head, "  "+errStyle.Render(truncateTo(problem, w-2)))
@@ -259,8 +262,9 @@ func timelineAxis(days []time.Time, dayW int, today string) string {
 	return b.String()
 }
 
-// timelineLegend names the bar colours.
-func timelineLegend() string {
+// timelineLegend names the bar colours, one entry per colour and one for
+// today's line.
+func timelineLegend() []string {
 	items := []struct {
 		style lipgloss.Style
 		name  string
@@ -268,10 +272,10 @@ func timelineLegend() string {
 		{liveStyle, "done"}, {identityStyle, "in review"}, {accentStyle, "in progress"},
 		{dimStyle, "to do"}, {errStyle, "critical, not started"},
 	}
-	var parts []string
+	var entries []string
 	for _, item := range items {
-		parts = append(parts, item.style.Render("█")+" "+countStyle.Render(item.name))
+		entries = append(entries, item.style.Render("█")+" "+countStyle.Render(item.name))
 	}
 
-	return strings.Join(parts, "  ") + "  " + accentStyle.Render("┊") + " " + countStyle.Render("today")
+	return append(entries, accentStyle.Render("┊")+" "+countStyle.Render("today"))
 }

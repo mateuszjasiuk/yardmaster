@@ -2,13 +2,18 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
-// The feature overview's boxes, top to bottom. tab, shift+tab and the box's
-// number move the focus; the arrows act in the focused box.
+// The feature overview's boxes, numbered as they read in the grid: sessions
+// and questions on top, issues and the timeline below. tab, shift+tab, the
+// box's number and ym mode's hjkl move the focus; the arrows act in the
+// focused box.
 const (
 	overviewSessions = iota
 	overviewQuestions
@@ -20,9 +25,9 @@ const (
 // overviewBoxNames are the boxes' names in their top border, by box.
 var overviewBoxNames = []string{"Sessions", "Open questions", "Issues", "Timeline"}
 
-// overviewBoxGrowOrder is who gets the rows left over once every box has its
-// fair share and the focused box what it wants.
-var overviewBoxGrowOrder = []int{overviewIssues, overviewTimeline, overviewQuestions, overviewSessions}
+// overviewGridMinW is the narrowest overview drawn as two columns; a
+// narrower one stacks the four boxes.
+const overviewGridMinW = 120
 
 // overviewBox is one box's content. head stays at the top while lines
 // scroll. A box with a cursor keeps its selected line in view; the others
@@ -35,53 +40,110 @@ type overviewBox struct {
 	scroll   int
 }
 
-// renderFeatureBoxes draws feature key in w×h: the four boxes, the focused
-// one with a lit border, and the focused box's keys on the last line.
+// renderFeatureBoxes draws feature key in w×h: the boxes in their columns,
+// the focused one with a lit border, and the focused box's keys on the last
+// line.
 func (m Model) renderFeatureBoxes(key string, w, h int) string {
-	inner := max(1, w-2)
-	boxes, heights := m.overviewLayout(key, inner, h)
+	layout := m.overviewLayout(key, w, h)
 
-	var parts []string
-	for i, box := range boxes {
-		border := barSep
-		if i == m.overviewFocus {
-			border = accentStyle
+	var columns []string
+	for _, column := range layout.columns {
+		var parts []string
+		for _, box := range column {
+			border := barSep
+			if box == m.overviewFocus {
+				border = accentStyle
+			}
+			title := fmt.Sprintf("[%d] %s", box+1, overviewBoxNames[box])
+			if layout.boxes[box].detail != "" {
+				title += " · " + layout.boxes[box].detail
+			}
+			size := layout.sizes[box]
+			parts = append(parts, renderOverviewBox(layout.boxes[box], title, size.w, size.h, border))
 		}
-		title := fmt.Sprintf("[%d] %s", i+1, overviewBoxNames[i])
-		if box.detail != "" {
-			title += " · " + box.detail
-		}
-		parts = append(parts, renderOverviewBox(box, title, inner, heights[i], border))
+		columns = append(columns, strings.Join(parts, "\n"))
 	}
-	parts = append(parts, " "+helpStyle.Render(truncateTo(m.overviewHint(), w-1)))
+	grid := lipgloss.JoinHorizontal(lipgloss.Top, columns...)
+	hint := " " + helpStyle.Render(truncateTo(m.overviewHint(), w-1))
 
-	return fitLines(strings.Split(strings.Join(parts, "\n"), "\n"), w, h)
+	return fitLines(strings.Split(grid+"\n"+hint, "\n"), w, h)
 }
 
-// overviewLayout is the boxes of feature key with content w wide, and the
-// lines each gets in an overview h rows high.
-func (m Model) overviewLayout(key string, w, h int) ([]overviewBox, []int) {
-	boxes := []overviewBox{
-		overviewSessions:  m.overviewSessionsBox(key, w),
-		overviewQuestions: m.overviewQuestionsBox(w),
-		overviewIssues:    m.overviewIssuesBox(key, w),
-		overviewTimeline:  m.overviewTimelineBox(key, w),
+// overviewLayout is where the overview's boxes go: the box ids per column,
+// left to right and top to bottom, each box's content, and the size of its
+// content inside the border.
+type overviewLayout struct {
+	columns [][]int
+	boxes   []overviewBox
+	sizes   []boxSize
+}
+
+// boxSize is a box's content size, inside its border.
+type boxSize struct{ w, h int }
+
+// overviewLayout lays feature key out in an overview w×h: two columns, the
+// left one a little wider for the issues' long lines, or one column on a
+// narrow screen. In each column the focused box takes the rows left over, so
+// focusing a box shows more of it; otherwise the issues or the timeline take
+// them.
+func (m Model) overviewLayout(key string, w, h int) overviewLayout {
+	layout := overviewLayout{
+		columns: [][]int{{overviewSessions, overviewQuestions, overviewIssues, overviewTimeline}},
+		boxes:   make([]overviewBox, overviewBoxCount),
+		sizes:   make([]boxSize, overviewBoxCount),
+	}
+	widths := []int{w}
+	if w >= overviewGridMinW {
+		layout.columns = [][]int{{overviewSessions, overviewIssues}, {overviewQuestions, overviewTimeline}}
+		left := w * 11 / 20
+		widths = []int{left, w - left}
 	}
 
-	wants := make([]int, len(boxes))
-	for i, box := range boxes {
-		wants[i] = max(1, len(box.head)+len(box.lines))
+	for i, column := range layout.columns {
+		inner := max(1, widths[i]-2)
+		wants := make([]int, len(column))
+		for row, box := range column {
+			layout.boxes[box] = m.overviewBoxContent(key, box, inner)
+			wants[row] = max(1, len(layout.boxes[box].head)+len(layout.boxes[box].lines))
+		}
+		// The last row holds the keys.
+		heights := overviewBoxHeights(h-1, wants, overviewGrowingRow(column, m.overviewFocus))
+		for row, box := range column {
+			layout.sizes[box] = boxSize{w: inner, h: heights[row]}
+		}
 	}
-	// The last row holds the keys. The focused box takes the rows left over,
-	// so focusing a box shows more of it; with the sessions focused, the
-	// issues take them.
-	rest := m.overviewFocus
-	if rest == overviewSessions {
-		rest = overviewIssues
-	}
-	heights := overviewBoxHeights(h-1, wants, rest)
 
-	return boxes, heights
+	return layout
+}
+
+// overviewBoxContent is box's content, w wide.
+func (m Model) overviewBoxContent(key string, box, w int) overviewBox {
+	switch box {
+	case overviewSessions:
+		return m.overviewSessionsBox(key, w)
+	case overviewQuestions:
+		return m.overviewQuestionsBox(w)
+	case overviewIssues:
+		return m.overviewIssuesBox(key, w)
+	}
+
+	return m.overviewTimelineBox(key, w)
+}
+
+// overviewGrowingRow is the row of column that takes the rows left over: the
+// focused box when it is in the column (but not the sessions, which are
+// short), else the issues, else the last box.
+func overviewGrowingRow(column []int, focus int) int {
+	focused := slices.Index(column, focus)
+	if focused >= 0 && focus != overviewSessions {
+		return focused
+	}
+	issues := slices.Index(column, overviewIssues)
+	if issues >= 0 {
+		return issues
+	}
+
+	return len(column) - 1
 }
 
 // overviewMaxScroll is how far box can scroll before its last line is at its
@@ -92,23 +154,24 @@ func (m Model) overviewMaxScroll(box int) int {
 		return 0
 	}
 	w, h := m.sessionSize()
-	boxes, heights := m.overviewLayout(key, max(1, w-2), h)
-	scrolled := boxes[box]
-	room := heights[box] - len(scrolled.head)
+	layout := m.overviewLayout(key, w, h)
+	scrolled := layout.boxes[box]
+	room := layout.sizes[box].h - len(scrolled.head)
 
 	return max(0, len(scrolled.lines)-room)
 }
 
-// overviewBoxHeights splits h rows between boxes that would use wants lines
-// each, box rest first in line. Every box gets up to a fair share, then up
-// to a quarter of the room. Then rest grows to what it wants, then the others
-// in overviewBoxGrowOrder, and rows nobody wants go to rest. Each box takes
-// two rows of border. For example, h 40, wants 3, 2, 50, 7 and rest the
-// issues: 32 lines of room and a fair share of 8, so sessions get 3,
-// questions 2, the timeline 7, and the issues the other 20.
+// overviewBoxHeights splits h rows between boxes stacked in one column that
+// would use wants lines each, box rest first in line. Every box gets up to a
+// fair share, then up to a quarter of the room. Then rest grows to what it
+// wants, then the others top to bottom, and rows nobody wants go to rest.
+// Each box takes two rows of border. For example, h 40, wants 3, 2, 50, 7 and
+// rest 2: 32 lines of room and a fair share of 8, so the boxes get 3, 2, 20
+// and 7.
 func overviewBoxHeights(h int, wants []int, rest int) []int {
 	room := max(len(wants), h-2*len(wants))
-	share := max(room/len(wants), room/4)
+	fair := room / len(wants)
+	share := max(fair, room/4)
 
 	heights := make([]int, len(wants))
 	left := room
@@ -118,13 +181,13 @@ func overviewBoxHeights(h int, wants []int, rest int) []int {
 		left -= more
 	}
 	for box := range wants {
-		grow(box, min(wants[box], room/len(wants)))
+		grow(box, min(wants[box], fair))
 	}
 	for box := range wants {
 		grow(box, min(wants[box], share))
 	}
 	grow(rest, wants[rest])
-	for _, box := range overviewBoxGrowOrder {
+	for box := range wants {
 		grow(box, wants[box])
 	}
 	heights[rest] += left
@@ -173,7 +236,7 @@ func (m Model) overviewHint() string {
 	default:
 		hint = "↑↓ scroll"
 	}
-	hint += " · tab or 1–4 box · r fetch now"
+	hint += " · tab/1–4/ym hjkl box · r fetch now"
 	if m.overviewPicked() != "" {
 		hint += " · esc back to the list"
 	}
@@ -196,4 +259,40 @@ func (m Model) handleOverviewFocusKey(pressed string) (Model, bool) {
 	}
 
 	return m, true
+}
+
+// overviewNeighbour is the box next to box in dir within columns, or box
+// itself at the edge. Moving sideways keeps the row, or takes the last row
+// of a shorter column.
+func overviewNeighbour(columns [][]int, box int, dir session.FocusDir) int {
+	for x, column := range columns {
+		y := slices.Index(column, box)
+		if y < 0 {
+			continue
+		}
+		switch dir {
+		case session.FocusUp:
+			y--
+		case session.FocusDown:
+			y++
+		case session.FocusLeft:
+			x--
+		case session.FocusRight:
+			x++
+		}
+		if x < 0 || x >= len(columns) || y < 0 {
+			return box
+		}
+		target := columns[x]
+		if dir == session.FocusUp || dir == session.FocusDown {
+			if y >= len(target) {
+				return box
+			}
+			return target[y]
+		}
+
+		return target[min(y, len(target)-1)]
+	}
+
+	return box
 }
