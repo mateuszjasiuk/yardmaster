@@ -90,7 +90,7 @@ func TestTimelineSaysWhenItsColoursAreNotLive(t *testing.T) {
 	entry.issuesAt, entry.issuesErr = time.Time{}, "Linear refused the API key"
 	m.featureBoards["r/f"] = entry
 	got := ansi.Strip(m.renderOverview(140, 30))
-	if !strings.Contains(got, "Colours come from the chart's tags: the issues couldn't be fetched (Linear refused the API key).") {
+	if !strings.Contains(got, "Colours come from the chart's tags; the issues couldn't be fetched: Linear refused the API key") {
 		t.Fatalf("no note after a failed fetch:\n%s", got)
 	}
 }

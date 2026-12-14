@@ -244,8 +244,8 @@ func fetchIssues(ctx context.Context, fetch featureFetch) (tracker.Board, error)
 // was renamed, dropped or given another tracker while it ran is dropped: its
 // entry was already forgotten.
 func (m Model) handleFeatureFetched(msg featureFetchedMsg) (tea.Model, tea.Cmd) {
-	f, exists := m.state.Features[msg.feature]
-	if !exists || trackerName(f) != msg.tracker {
+	feature, exists := m.state.Features[msg.feature]
+	if !exists || trackerName(feature) != msg.tracker {
 		return m, nil
 	}
 	if m.featureBoards == nil {

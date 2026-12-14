@@ -118,3 +118,16 @@ func TestDroppingAFeatureForgetsItsFetch(t *testing.T) {
 		t.Fatal("a dropped feature's fetch would block a feature made again under its name")
 	}
 }
+
+func TestAFetchThatCannotStartWaitsAFullInterval(t *testing.T) {
+	m := featureModel(t)
+	m.state.Features["gone/f"] = &state.Feature{Manager: "gone/main"}
+
+	if _, err := m.startFeatureFetch("gone/f", true); err == nil {
+		t.Fatal("a feature in a repo ym doesn't know can't be fetched")
+	}
+	entry := m.featureBoards["gone/f"]
+	if due(entry.prsTried, time.Now(), featurePRsEvery, false) || due(entry.issuesTried, time.Now(), featureIssuesEvery, false) {
+		t.Fatalf("the next try should wait a full interval: %+v", entry)
+	}
+}

@@ -92,13 +92,13 @@ func (l *Linear) request(ctx context.Context, body []byte) ([]byte, error) {
 	if _, err := buf.ReadFrom(resp.Body); err != nil {
 		return nil, fmt.Errorf("Linear: %w", err)
 	}
-	refusal := linearRefusal(buf.Bytes())
-	if resp.StatusCode == http.StatusUnauthorized || refusal.code == "AUTHENTICATION_ERROR" {
+	refused := linearRefusal(buf.Bytes())
+	if resp.StatusCode == http.StatusUnauthorized || refused.code == "AUTHENTICATION_ERROR" {
 		return nil, errUnauthorized
 	}
 	if resp.StatusCode != http.StatusOK {
-		if refusal.message != "" {
-			return nil, fmt.Errorf("Linear answered %s: %s", resp.Status, refusal.message)
+		if refused.message != "" {
+			return nil, fmt.Errorf("Linear answered %s: %s", resp.Status, refused.message)
 		}
 		return nil, fmt.Errorf("Linear answered %s", resp.Status)
 	}
@@ -120,7 +120,8 @@ func linearRefusal(body []byte) refusal {
 			} `json:"extensions"`
 		} `json:"errors"`
 	}
-	if json.Unmarshal(body, &answer) != nil || len(answer.Errors) == 0 {
+	err := json.Unmarshal(body, &answer)
+	if err != nil || len(answer.Errors) == 0 {
 		return refusal{}
 	}
 	first := answer.Errors[0]

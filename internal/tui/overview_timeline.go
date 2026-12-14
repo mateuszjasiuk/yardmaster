@@ -149,7 +149,7 @@ func (m Model) timelineColourNote(key string) string {
 	case trackerName(m.state.Features[key]) == "":
 		return "Colours come from the chart's tags: the feature has no tracker."
 	case entry.issuesAt.IsZero() && entry.issuesErr != "":
-		return "Colours come from the chart's tags: the issues couldn't be fetched (" + entry.issuesErr + ")."
+		return "Colours come from the chart's tags; the issues couldn't be fetched: " + entry.issuesErr
 	case entry.issuesAt.IsZero():
 		return "Colours come from the chart's tags until the issues are fetched."
 	case entry.issuesErr != "":

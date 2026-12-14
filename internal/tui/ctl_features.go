@@ -120,7 +120,8 @@ func (m Model) ctlFeatureSet(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(err)
 		return m, nil
 	}
-	if trackerName(m.state.Features[p.Req.Feature]) != before {
+	after := trackerName(m.state.Features[p.Req.Feature])
+	if after != before {
 		delete(m.featureBoards, p.Req.Feature)
 	}
 
