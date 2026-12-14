@@ -127,7 +127,9 @@ func TestAFetchThatCannotStartWaitsAFullInterval(t *testing.T) {
 		t.Fatal("a feature in a repo ym doesn't know can't be fetched")
 	}
 	entry := m.featureBoards["gone/f"]
-	if due(entry.prsTried, time.Now(), featurePRsEvery, false) || due(entry.issuesTried, time.Now(), featureIssuesEvery, false) {
+	prsDue := due(entry.prsTried, time.Now(), featurePRsEvery, false)
+	issuesDue := due(entry.issuesTried, time.Now(), featureIssuesEvery, false)
+	if prsDue || issuesDue {
 		t.Fatalf("the next try should wait a full interval: %+v", entry)
 	}
 }

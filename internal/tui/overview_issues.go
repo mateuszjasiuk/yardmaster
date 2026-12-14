@@ -235,9 +235,11 @@ func issueLine(issue tracker.Issue, prs map[int]tracker.PR, idWidth, w int) issu
 	return issueRow{key: "issue:" + issue.ID, text: text, url: issue.URL, branches: branches}
 }
 
-// prLine is one PR under its issue (keyPrefix "pr:SCH-1106"): "#3083  draft · +410/−22 · 2/5 files
-// viewed · read 11 Dec · nothing new", and title after it for the other PRs.
-// A PR not fetched (another repo, or not yet) shows its number only.
+// prLine is one PR under its issue (keyPrefix "pr:SCH-1106"): "#3083  draft ·
+// +410/−22 · 2/5 files viewed · read 11 Dec · nothing new", and title after it
+// for the other PRs.
+// A PR not fetched yet shows its number only; another repo's PR goes through
+// otherRepoPRLine instead.
 func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, title string, w int) issueRow {
 	key := keyPrefix + ":" + strconv.Itoa(number)
 	label := fmt.Sprintf("    #%d", number)

@@ -193,8 +193,12 @@ func TestMarkingAnUnfetchedPRSaysItWasntFetched(t *testing.T) {
 	m.overviewIssueSelected = "pr:SCH-1:11"
 
 	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'm', Text: "m"})
-	if _, marked := mm.(Model).state.PRReadOf("r", 11); marked {
+	pressed := mm.(Model)
+	if _, marked := pressed.state.PRReadOf("r", 11); marked {
 		t.Fatal("a PR whose head isn't known can't be marked")
+	}
+	if pressed.status != "#11 wasn't fetched, so its head isn't known" {
+		t.Fatalf("flash = %q", pressed.status)
 	}
 	if row := otherRepoPRLine("SCH-2", tracker.PRRef{Repo: "o/web", Number: 12}); row.key != "pr:SCH-2:o/web#12" || row.pr != 0 {
 		t.Fatalf("another repo's PR row = %+v; want a key per issue and no PR number to mark", row)
