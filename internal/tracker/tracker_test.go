@@ -114,6 +114,21 @@ func TestLinearProjectStopsWithoutACursor(t *testing.T) {
 	}
 }
 
+func TestLinearIssueEndsWhenDoneElseWhenCanceled(t *testing.T) {
+	canceled := linearIssue{Identifier: "SCH-9"}
+	canceledAt := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	canceled.CanceledAt = &canceledAt
+	if got := linearBoardIssue(canceled).Completed; !got.Equal(canceledAt) {
+		t.Errorf("a canceled issue should end when it was canceled, got %v", got)
+	}
+
+	completedAt := canceledAt.AddDate(0, 0, 1)
+	canceled.CompletedAt = &completedAt
+	if got := linearBoardIssue(canceled).Completed; !got.Equal(completedAt) {
+		t.Errorf("completedAt should win, got %v", got)
+	}
+}
+
 func TestDecodeLinearProjectRefusesUnclearNames(t *testing.T) {
 	none := `{"data":{"projects":{"nodes":[]}}}`
 	two := `{"data":{"projects":{"nodes":[{"name":"TOIL","url":"https://a"},{"name":"toil","url":"https://b"}]}}}`

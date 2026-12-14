@@ -222,7 +222,7 @@ func issueLine(issue tracker.Issue, prs map[int]tracker.PR, sessions []ctl.Workt
 	mark := ""
 	if found {
 		mark = issueSessionMark(session)
-		branches = append(branches, session.Branch)
+		branches = append([]string{session.Branch}, branches...)
 	}
 
 	status := truncateTo(issue.Status, issueStatusW)
@@ -251,7 +251,8 @@ func issueSession(issue tracker.Issue, prBranches []string, sessions []ctl.Workt
 		}
 	}
 	for _, session := range sessions {
-		if session.Branch != "" && slices.Contains(prBranches, session.Branch) {
+		onPR := slices.Contains(prBranches, session.Branch)
+		if session.Branch != "" && onPR {
 			return session, true
 		}
 	}
@@ -436,18 +437,32 @@ func nextIssueRow(rows []issueRow, index, step int) int {
 	return index
 }
 
-// openIssueSession goes to the feature's session whose branch is one of the
-// row's PR branches.
+// openIssueSession goes to the feature's session on the row's first branch
+// that has one. An issue row lists the session it names first, so enter opens
+// that one.
 func (m Model) openIssueSession(key string, row issueRow) (tea.Model, tea.Cmd) {
 	overview, err := m.featureOverview(key)
 	if err != nil {
 		return m, m.flashCmd(err.Error())
 	}
-	for _, session := range overview.Sessions {
-		if session.Branch != "" && slices.Contains(row.branches, session.Branch) {
-			return m.openOverviewRow(overviewRow{key: m.ctlKey(session.Key)})
+	session, found := sessionOnBranches(overview.Sessions, row.branches)
+	if !found {
+		return m, m.flashCmd("no session of this feature works on that branch")
+	}
+
+	return m.openOverviewRow(overviewRow{key: m.ctlKey(session.Key)})
+}
+
+// sessionOnBranches is the session on the first of branches that has one.
+func sessionOnBranches(sessions []ctl.WorktreeInfo, branches []string) (ctl.WorktreeInfo, bool) {
+	for _, branch := range branches {
+		index := slices.IndexFunc(sessions, func(session ctl.WorktreeInfo) bool {
+			return branch != "" && session.Branch == branch
+		})
+		if index >= 0 {
+			return sessions[index], true
 		}
 	}
 
-	return m, m.flashCmd("no session of this feature works on that branch")
+	return ctl.WorktreeInfo{}, false
 }

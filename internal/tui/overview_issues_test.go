@@ -269,3 +269,17 @@ func TestIssueRowShowsItsSessionWithoutAPR(t *testing.T) {
 		t.Errorf("SCH-2 is on worktree a's branch, so its row should name it: %q", sch2)
 	}
 }
+
+func TestEnterOnAnIssueOpensTheSessionItNames(t *testing.T) {
+	sessions := []ctl.WorktreeInfo{{Name: "waiting", Branch: "pr-branch"}, {Name: "named", Branch: "linear-branch"}}
+
+	// The row names the session on Linear's branch first; the other one comes
+	// first in the session list, as sessions waiting for the user do.
+	got, found := sessionOnBranches(sessions, []string{"linear-branch", "pr-branch"})
+	if !found || got.Name != "named" {
+		t.Fatalf("got %q; want the session the row names", got.Name)
+	}
+	if _, found := sessionOnBranches(sessions, []string{"", "other"}); found {
+		t.Error("no session is on those branches")
+	}
+}

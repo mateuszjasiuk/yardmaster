@@ -263,12 +263,17 @@ var actualStyle = lipgloss.NewStyle().Foreground(cFg)
 type timelineSpan struct{ start, end time.Time }
 
 // issueSpans is each started issue's span by its id: from the day it started
-// to the day it was done or canceled, or to today while it runs. For example,
+// to the day it was done or canceled, or to today while it runs. An issue to
+// do has none. For example,
 // started Wed 9 Dec 18:00 and done Fri 11 Dec 10:00 is 9–11 Dec.
 func issueSpans(board tracker.Board, now time.Time) map[string]timelineSpan {
 	spans := map[string]timelineSpan{}
 	for _, issue := range board.Issues {
 		if issue.Started.IsZero() {
+			continue
+		}
+		// An issue sent back to the backlog may keep its old start date.
+		if issue.Kind == tracker.KindTodo {
 			continue
 		}
 		end := now
@@ -337,7 +342,7 @@ func timelineLegend() []string {
 		entries = append(entries, item.style.Render("█")+" "+countStyle.Render(item.name))
 	}
 
-	entries = append(entries, nameStyle.Render("▀")+" "+countStyle.Render("plan"), actualStyle.Render("▄")+" "+countStyle.Render("actual"))
+	entries = append(entries, countStyle.Render("▀")+" "+countStyle.Render("plan (top half)"), actualStyle.Render("▄")+" "+countStyle.Render("actual"))
 
 	return append(entries, accentStyle.Render("┊")+" "+countStyle.Render("today"))
 }
