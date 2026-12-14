@@ -26,8 +26,10 @@ const (
 // featureBoard is what was last fetched for one feature: its issues and the
 // details of their PRs, and how the last tries went. Only memory holds it.
 type featureBoard struct {
-	board    tracker.Board
+	board tracker.Board
+	// prs are the PRs of repo ("owner/name"), the feature's repo on GitHub.
 	prs      map[int]tracker.PR
+	repo     string
 	issuesAt time.Time
 	prsAt    time.Time
 	// issuesTried and prsTried are when the last fetch started, so a failure
@@ -49,6 +51,7 @@ type featureFetchedMsg struct {
 	// tracker is the feature's tracker when the fetch started (trackerName),
 	// so an answer for a tracker changed since is dropped.
 	tracker   string
+	repo      string
 	issues    *tracker.Board
 	issuesErr error
 	prs       map[int]tracker.PR
@@ -208,6 +211,7 @@ func runFeatureFetch(ctx context.Context, fetch featureFetch) featureFetchedMsg 
 		msg.prsErr = err
 		return msg
 	}
+	msg.repo = repoName
 	numbers := slices.Clone(fetch.branchPRs)
 	for _, issue := range board.Issues {
 		for _, pr := range issue.PRs {
@@ -265,7 +269,7 @@ func (entry featureBoard) with(msg featureFetchedMsg, now time.Time) featureBoar
 	if msg.prsErr != nil {
 		entry.prsErr = msg.prsErr.Error()
 	} else {
-		entry.prs, entry.prsAt, entry.prsErr = msg.prs, now, ""
+		entry.prs, entry.repo, entry.prsAt, entry.prsErr = msg.prs, msg.repo, now, ""
 	}
 
 	return entry

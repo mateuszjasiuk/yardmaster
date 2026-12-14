@@ -129,7 +129,10 @@ type FeatureOverview struct {
 // OtherPRs are the PRs of the feature's branches that no issue links to.
 // The problems say why a fetch failed; the data is then the last good one.
 type FeatureIssues struct {
-	Tracker       string          `json:"tracker,omitempty"`
+	Tracker string `json:"tracker,omitempty"`
+	// Repo is the feature's repo on GitHub ("owner/name"), whose PRs are
+	// fetched; an issue's PR in another repo shows its number only.
+	Repo          string          `json:"repo,omitempty"`
 	Groups        []tracker.Group `json:"groups,omitempty"`
 	PRs           []tracker.PR    `json:"prs,omitempty"`
 	OtherPRs      []int           `json:"other_prs,omitempty"`
@@ -149,6 +152,12 @@ type PRRead struct {
 	SHA    string        `json:"sha"`
 	At     time.Time     `json:"at"`
 	Since  tracker.Since `json:"since"`
+}
+
+// InOtherRepo reports whether ref is a PR outside the feature's repo, which
+// ym doesn't fetch. Before the first fetch the repo isn't known: no.
+func (issues FeatureIssues) InOtherRepo(ref tracker.PRRef) bool {
+	return issues.Repo != "" && ref.Repo != issues.Repo
 }
 
 // ReadText is the mark in a few words: "read 11 Dec · 2 commits +14/−3

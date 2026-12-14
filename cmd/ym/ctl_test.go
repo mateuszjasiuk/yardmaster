@@ -313,6 +313,7 @@ func TestFormatIssues(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	issues := ctl.FeatureIssues{
 		Tracker:  `Linear "TOIL"`,
+		Repo:     "o/r",
 		IssuesAt: now.Add(-3 * time.Minute),
 		PRsAt:    now.Add(-10 * time.Second),
 		Groups: []tracker.Group{{Milestone: "V1", Issues: []tracker.Issue{
@@ -330,7 +331,7 @@ func TestFormatIssues(t *testing.T) {
   V1
     SCH-1106  In Review  api TOIL module
       #3083  draft · +410/−22 · read 11 Dec · 2 commits +14/−3 since
-      #5 (not fetched)
+      #5 in x/y (not fetched)
   other PRs (the feature's branches, on no issue)
     #3090  open · +0/−0 · not read  side fix
 `

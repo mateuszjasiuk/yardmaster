@@ -23,7 +23,8 @@ func issuesModel(t *testing.T) Model {
 	now := time.Now()
 	m.featureBoards = map[string]featureBoard{"r/f": {
 		board: tracker.Board{Milestones: []string{"V1"}, Issues: []tracker.Issue{
-			{ID: "SCH-2", Title: "web", Status: "Todo", Kind: tracker.KindTodo, Milestone: "V1"},
+			{ID: "SCH-2", Title: "web", Status: "Todo", Kind: tracker.KindTodo, Milestone: "V1",
+				PRs: []tracker.PRRef{{Repo: "o/web", Number: 12}}},
 			{ID: "SCH-1", Title: "api", Status: "In Review", Kind: tracker.KindReview, Milestone: "V1", URL: "https://linear/SCH-1",
 				PRs: []tracker.PRRef{{Repo: "o/r", Number: 11}}},
 		}},
@@ -31,6 +32,7 @@ func issuesModel(t *testing.T) Model {
 			11: {Number: 11, State: "OPEN", Branch: "a", URL: "https://github.com/o/r/pull/11", Files: 4, FilesViewed: 1},
 			12: {Number: 12, State: "MERGED", Branch: "x", Title: "side fix"},
 		},
+		repo:     "o/r",
 		issuesAt: now, prsAt: now, prsTried: now, issuesTried: now,
 	}}
 
@@ -51,6 +53,7 @@ func TestIssuesViewListsMilestonesIssuesAndPRs(t *testing.T) {
 		"▌ SCH-1  In Review    api",
 		"#11  open · +0/−0 · 1/4 files viewed",
 		"SCH-2  Todo         web",
+		"#12  in o/web",
 		"Other PRs",
 		"#12  merged · +0/−0 · not read  side fix",
 	} {

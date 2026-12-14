@@ -77,6 +77,7 @@ func trackerName(f *state.Feature) string {
 func issuesReport(trackerName string, entry featureBoard, reads map[int]state.PRRead) ctl.FeatureIssues {
 	out := ctl.FeatureIssues{
 		Tracker:       trackerName,
+		Repo:          entry.repo,
 		Groups:        entry.board.Groups(),
 		IssuesAt:      entry.issuesAt,
 		PRsAt:         entry.prsAt,
@@ -93,7 +94,7 @@ func issuesReport(trackerName string, entry featureBoard, reads map[int]state.PR
 	for _, number := range numbers {
 		out.PRs = append(out.PRs, entry.prs[number])
 	}
-	linked := linkedPRs(entry.board)
+	linked := linkedPRs(entry.board, entry.repo)
 	for _, pr := range out.PRs {
 		if !slices.Contains(linked, pr.Number) {
 			out.OtherPRs = append(out.OtherPRs, pr.Number)
@@ -106,12 +107,14 @@ func issuesReport(trackerName string, entry featureBoard, reads map[int]state.PR
 	return out
 }
 
-// linkedPRs are the numbers of every PR an issue links to, in any repo.
-func linkedPRs(board tracker.Board) []int {
+// linkedPRs are the numbers of the PRs in repo that an issue links to.
+func linkedPRs(board tracker.Board, repo string) []int {
 	var numbers []int
 	for _, issue := range board.Issues {
 		for _, pr := range issue.PRs {
-			numbers = append(numbers, pr.Number)
+			if pr.Repo == repo {
+				numbers = append(numbers, pr.Number)
+			}
 		}
 	}
 
@@ -147,6 +150,10 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 		for _, issue := range group.Issues {
 			rows = append(rows, issueLine(issue, prs, idWidth, w))
 			for _, ref := range issue.PRs {
+				if issues.InOtherRepo(ref) {
+					rows = append(rows, otherRepoPRLine(ref))
+					continue
+				}
 				rows = append(rows, prLine(ref.Number, prs, reads[ref.Number], "", w))
 			}
 		}
@@ -243,6 +250,15 @@ func prLine(number int, prs map[int]tracker.PR, read, title string, w int) issue
 	}
 
 	return issueRow{key: "pr:" + strconv.Itoa(number), text: text, url: pr.URL, branches: []string{pr.Branch}}
+}
+
+// otherRepoPRLine is a PR in a repo other than the feature's: ym doesn't
+// fetch it, so it shows the number and the repo only.
+func otherRepoPRLine(ref tracker.PRRef) issueRow {
+	label := fmt.Sprintf("    #%d", ref.Number)
+	url := fmt.Sprintf("https://github.com/%s/pull/%d", ref.Repo, ref.Number)
+
+	return issueRow{key: fmt.Sprintf("pr:%s#%d", ref.Repo, ref.Number), text: dimStyle.Render(label + "  in " + ref.Repo), url: url}
 }
 
 // kindStyle colours an issue's status: green done, purple in review, blue in

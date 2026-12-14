@@ -660,6 +660,10 @@ func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
 		for _, issue := range group.Issues {
 			fmt.Fprintf(&b, "    %s  %s  %s\n", issue.ID, issue.Status, issue.Title)
 			for _, ref := range issue.PRs {
+				if issues.InOtherRepo(ref) {
+					fmt.Fprintf(&b, "      #%d in %s (not fetched)\n", ref.Number, ref.Repo)
+					continue
+				}
 				b.WriteString("      " + formatPR(ref.Number, prs, reads) + "\n")
 			}
 		}
