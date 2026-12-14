@@ -136,8 +136,11 @@ func due(tried, now time.Time, every time.Duration, opening bool) bool {
 // repo without a key_command is an error: that repo never calls Linear.
 func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, error) {
 	f := m.state.Features[key]
-	info := m.ctlFeature(key)
-	dir, err := m.repoDir(info.Repo)
+	overview, err := m.featureOverview(key)
+	if err != nil {
+		return featureFetch{}, err
+	}
+	dir, err := m.repoDir(overview.Repo)
 	if err != nil {
 		return featureFetch{}, err
 	}
@@ -148,15 +151,11 @@ func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, erro
 		board: m.featureBoards[key].board,
 	}
 	if f.LinearProject != "" {
-		linear, err := m.linearFor(info.Repo)
+		linear, err := m.linearFor(overview.Repo)
 		if err != nil {
 			return featureFetch{}, err
 		}
 		fetch.linear = linear
-	}
-	overview, err := m.featureOverview(key)
-	if err != nil {
-		return featureFetch{}, err
 	}
 	for _, session := range overview.Sessions {
 		if pr, ok := m.sessionPR(session.Repo, session.Branch); ok && !slices.Contains(fetch.branchPRs, pr.Number) {

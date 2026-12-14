@@ -656,11 +656,7 @@ func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
 		reads[read.Number] = &read
 	}
 	for _, group := range issues.Groups {
-		name := group.Milestone
-		if name == "" {
-			name = "No milestone"
-		}
-		b.WriteString("  " + name + "\n")
+		b.WriteString("  " + group.Name() + "\n")
 		for _, issue := range group.Issues {
 			fmt.Fprintf(&b, "    %s  %s  %s\n", issue.ID, issue.Status, issue.Title)
 			for _, ref := range issue.PRs {

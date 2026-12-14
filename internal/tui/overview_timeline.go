@@ -175,10 +175,7 @@ func issueKinds(board tracker.Board) map[string]tracker.Kind {
 // knows its ticket, else by the chart's own tags. Work not started on the
 // critical path is red either way.
 func timelineStyle(task gantt.Task, kinds map[string]tracker.Kind) lipgloss.Style {
-	kind, known := kinds[task.Ticket]
-	if !known {
-		kind = kindFromTags(task)
-	}
+	kind := taskKind(task, kinds)
 	if kind == tracker.KindTodo && task.Has("crit") {
 		return errStyle
 	}
@@ -189,8 +186,13 @@ func timelineStyle(task gantt.Task, kinds map[string]tracker.Kind) lipgloss.Styl
 	return kindStyle(kind)
 }
 
-// kindFromTags is a task's status from the chart alone: done, active, or to do.
-func kindFromTags(task gantt.Task) tracker.Kind {
+// taskKind is a task's status: its issue's when the tracker knows its ticket,
+// else from the chart's tags alone (done, active, or to do).
+func taskKind(task gantt.Task, kinds map[string]tracker.Kind) tracker.Kind {
+	if kind, known := kinds[task.Ticket]; known {
+		return kind
+	}
+
 	switch {
 	case task.Has("done"):
 		return tracker.KindDone
@@ -203,10 +205,7 @@ func kindFromTags(task gantt.Task) tracker.Kind {
 
 // timelineLabelStyle dims the label of finished and canceled work.
 func timelineLabelStyle(task gantt.Task, kinds map[string]tracker.Kind) lipgloss.Style {
-	kind, known := kinds[task.Ticket]
-	if !known {
-		kind = kindFromTags(task)
-	}
+	kind := taskKind(task, kinds)
 	if kind == tracker.KindDone || kind == tracker.KindCanceled {
 		return dimStyle
 	}

@@ -190,10 +190,6 @@ func (m Model) issuesStatusRows(key string, issues ctl.FeatureIssues, w int) []i
 
 // milestoneHeader is "V1 · 5 of 12 done", or "No milestone".
 func milestoneHeader(group tracker.Group) string {
-	name := group.Milestone
-	if name == "" {
-		name = "No milestone"
-	}
 	done := 0
 	for _, issue := range group.Issues {
 		if issue.Kind == tracker.KindDone {
@@ -201,7 +197,7 @@ func milestoneHeader(group tracker.Group) string {
 		}
 	}
 
-	return headerStyle.Render(name) + countStyle.Render(fmt.Sprintf(" · %d of %d done", done, len(group.Issues)))
+	return headerStyle.Render(group.Name()) + countStyle.Render(fmt.Sprintf(" · %d of %d done", done, len(group.Issues)))
 }
 
 // The Issues view's status column width.

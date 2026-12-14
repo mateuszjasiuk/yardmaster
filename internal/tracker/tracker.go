@@ -91,6 +91,15 @@ type Group struct {
 	Issues    []Issue `json:"issues"`
 }
 
+// Name is the milestone's name, or "No milestone".
+func (g Group) Name() string {
+	if g.Milestone == "" {
+		return "No milestone"
+	}
+
+	return g.Milestone
+}
+
 // Groups puts the issues under their milestones, in the board's milestone
 // order and "" (no milestone) last; within a milestone by kind (in progress
 // first, canceled last), then by id. A milestone without issues is left out.

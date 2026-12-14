@@ -315,10 +315,10 @@ func (m Model) renderOverview(w, h int) string {
 	case key == "":
 		lines = m.overviewPickLines(w)
 	case m.overviewView == overviewIssues:
-		header := []string{m.overviewTabs(), "", "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name)}
+		header := m.overviewViewHeader(key, "")
 		lines = append(header, m.overviewIssuesLines(key, w, h-len(header))...)
 	case m.overviewView == overviewTimeline:
-		header := []string{m.overviewTabs(), "", "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name) + countStyle.Render(" · "+m.overviewTimelinePath())}
+		header := m.overviewViewHeader(key, m.overviewTimelinePath())
 		lines = append(header, m.overviewTimelineLines(key, w, h-len(header))...)
 	default:
 		// The sessions view starts with an empty line; the tabs take it.
@@ -327,6 +327,17 @@ func (m Model) renderOverview(w, h int) string {
 	}
 
 	return fitLines(lines, w, h)
+}
+
+// overviewViewHeader is the top of the Issues and Timeline views: the tabs,
+// then the feature's name, and detail after it when given.
+func (m Model) overviewViewHeader(key, detail string) []string {
+	name := "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name)
+	if detail != "" {
+		name += countStyle.Render(" · " + detail)
+	}
+
+	return []string{m.overviewTabs(), "", name}
 }
 
 // overviewTabs names the views of a feature, the shown one bright.
