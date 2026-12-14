@@ -160,7 +160,7 @@ func (m Model) View() tea.View {
 	case m.screen == screenPicker:
 		body = m.renderDeck(h - m.barHeight())
 	case m.screen == screenOverview && m.current != nil:
-		sw, sh := m.sessionSize()
+		sw, sh := m.overviewSize()
 		body = m.appendSessionFooter(m.renderOverview(sw, sh))
 	case m.screen == screenTerminal && m.current != nil && m.current.ws != nil:
 		sw, sh := m.sessionSize()

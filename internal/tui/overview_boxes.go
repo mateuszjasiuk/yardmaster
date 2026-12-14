@@ -54,7 +54,7 @@ func (m Model) renderFeatureBoxes(key string, w, h int) string {
 			if box == m.overviewFocus {
 				border = accentStyle
 			}
-			title := fmt.Sprintf("[%d] %s", box+1, overviewBoxNames[box])
+			title := overviewBoxNames[box]
 			if layout.boxes[box].detail != "" {
 				title += " · " + layout.boxes[box].detail
 			}
@@ -146,6 +146,17 @@ func overviewGrowingRow(column []int, focus int) int {
 	return len(column) - 1
 }
 
+// overviewSize is the overview's size: the room for sessions, and the side
+// panel's width too, since the panel shows only next to a session.
+func (m Model) overviewSize() (int, int) {
+	w, h := m.sessionSize()
+	if !m.sidePanelShown() {
+		w += m.sidePanelW()
+	}
+
+	return w, h
+}
+
 // overviewMaxScroll is how far box can scroll before its last line is at its
 // bottom, at the overview's size now.
 func (m Model) overviewMaxScroll(box int) int {
@@ -153,7 +164,7 @@ func (m Model) overviewMaxScroll(box int) int {
 	if key == "" {
 		return 0
 	}
-	w, h := m.sessionSize()
+	w, h := m.overviewSize()
 	layout := m.overviewLayout(key, w, h)
 	scrolled := layout.boxes[box]
 	// A head taller than the box leaves no room for lines.
@@ -237,7 +248,7 @@ func (m Model) overviewHint() string {
 	default:
 		hint = "↑↓ scroll"
 	}
-	hint += " · tab/1–4/ym hjkl box · r fetch now"
+	hint += " · tab or ym hjkl box · r fetch now"
 	if m.overviewPicked() != "" {
 		hint += " · esc back to the list"
 	}

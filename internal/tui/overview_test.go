@@ -52,7 +52,7 @@ func TestOverviewShowsTheSessionsAndTheOpenQuestions(t *testing.T) {
 
 	got := ansi.Strip(m.renderOverview(100, 20))
 
-	for _, want := range []string{"[1] Sessions · ⚑ f · 2 sessions", "[2] Open questions · 1 open question", "2 R14: ask Tali whether pending leave counts"} {
+	for _, want := range []string{"─Sessions · ⚑ f · 2 sessions", "─Open questions · 1 open question", "2 R14: ask Tali whether pending leave counts"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("overview should show %q:\n%s", want, got)
 		}
@@ -154,11 +154,11 @@ func TestOverviewDrawsTwoColumnsOnAWideScreen(t *testing.T) {
 	m = readOverviewNotes(t, m)
 
 	lines := strings.Split(ansi.Strip(m.renderOverview(160, 30)), "\n")
-	if !strings.Contains(lines[0], "[1] Sessions") || !strings.Contains(lines[0], "[2] Open questions") {
+	if !strings.Contains(lines[0], "─Sessions") || !strings.Contains(lines[0], "─Open questions") {
 		t.Errorf("the first row should hold Sessions and Open questions side by side:\n%s", strings.Join(lines, "\n"))
 	}
 	narrow := ansi.Strip(m.renderOverview(100, 30))
-	if strings.Contains(strings.Split(narrow, "\n")[0], "[2]") {
+	if strings.Contains(strings.Split(narrow, "\n")[0], "Open questions") {
 		t.Errorf("a narrow overview should stack the boxes:\n%s", narrow)
 	}
 }
@@ -382,5 +382,17 @@ func TestYMModeHJKLMovesBetweenTheOverviewBoxes(t *testing.T) {
 	mm, _ = mm.(Model).ymFocus(session.FocusDown)
 	if focus := mm.(Model).overviewFocus; focus != overviewTimeline {
 		t.Fatalf("j from the open questions should focus the timeline, got %s", overviewBoxNames[focus])
+	}
+}
+
+func TestOverviewUsesTheSidePanelsWidthWhenThePanelIsHidden(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.screen = screenOverview
+	m.width, m.height = 200, 40
+	m.sidePanel = true
+
+	w, _ := m.overviewSize()
+	if m.sidePanelShown() || w != m.width {
+		t.Fatalf("the overview shows no side panel, so it should get all %d columns, got %d", m.width, w)
 	}
 }

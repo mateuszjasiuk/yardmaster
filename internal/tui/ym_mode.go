@@ -354,7 +354,7 @@ func (m Model) togglePicker() (tea.Model, tea.Cmd) {
 // a feature's overview.
 func (m Model) ymFocus(dir session.FocusDir) (tea.Model, tea.Cmd) {
 	if m.screen == screenOverview && m.current != nil && m.overviewFeature() != "" {
-		w, h := m.sessionSize()
+		w, h := m.overviewSize()
 		layout := m.overviewLayout(m.overviewFeature(), w, h)
 		m.overviewFocus = overviewNeighbour(layout.columns, m.overviewFocus, dir)
 		return m, nil
