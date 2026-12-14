@@ -68,7 +68,10 @@ type featureFetch struct {
 	linearProject string
 	githubIssue   int
 	linear        *tracker.Linear
-	withIssues    bool
+	// noLinear says why Linear can't be asked (no key_command); the PRs are
+	// still fetched.
+	noLinear   error
+	withIssues bool
 	// board is the last board, for its PRs when the issues aren't fetched.
 	board tracker.Board
 	// branchPRs are the PRs of the feature's worktrees, for "Other PRs".
@@ -140,7 +143,8 @@ func due(tried, now time.Time, every time.Duration, opening bool) bool {
 }
 
 // featureFetchFor reads what a fetch of feature needs. A Linear project in a
-// repo without a key_command is an error: that repo never calls Linear.
+// repo without a key_command fails the issues only: that repo never calls
+// Linear, but its PRs are still fetched.
 func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, error) {
 	f := m.state.Features[key]
 	overview, err := m.featureOverview(key)
@@ -158,11 +162,7 @@ func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, erro
 		board: m.featureBoards[key].board,
 	}
 	if f.LinearProject != "" {
-		linear, err := m.linearFor(overview.Repo)
-		if err != nil {
-			return featureFetch{}, err
-		}
-		fetch.linear = linear
+		fetch.linear, fetch.noLinear = m.linearFor(overview.Repo)
 	}
 	for _, session := range overview.Sessions {
 		if pr, ok := m.sessionPR(session.Repo, session.Branch); ok && !slices.Contains(fetch.branchPRs, pr.Number) {
@@ -229,6 +229,8 @@ func runFeatureFetch(ctx context.Context, fetch featureFetch) featureFetchedMsg 
 // fetchIssues reads the feature's tracker; a feature without one has no issues.
 func fetchIssues(ctx context.Context, fetch featureFetch) (tracker.Board, error) {
 	switch {
+	case fetch.noLinear != nil:
+		return tracker.Board{}, fetch.noLinear
 	case fetch.linearProject != "":
 		return fetch.linear.Project(ctx, fetch.linearProject)
 	case fetch.githubIssue != 0:

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -73,15 +74,16 @@ func TestLinearProjectWithoutAKeyCommandNeverCallsLinear(t *testing.T) {
 	}
 	m.current = &workspaceRef{repo: "r", worktree: "a", key: "r/a", path: "/r/.worktrees/a"}
 
-	if cmd := m.featureFetchCmd(true, false); cmd != nil {
-		t.Fatal("no fetch should start without a key_command")
+	fetch, err := m.startFeatureFetch("r/f", true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	entry := m.featureBoards["r/f"]
-	if !strings.Contains(entry.issuesErr, "[repos.r.linear] key_command") || entry.loading {
-		t.Fatalf("entry = %+v", entry)
+	board, err := fetchIssues(context.Background(), fetch)
+	if err == nil || !strings.Contains(err.Error(), "[repos.r.linear] key_command") || len(board.Issues) != 0 {
+		t.Fatalf("issues: %v, %+v", err, board)
 	}
-	if cmd := m.featureFetchCmd(false, false); cmd != nil || entry.prsTried.IsZero() {
-		t.Fatal("a fetch that can't start should wait a full interval, not run on every tick")
+	if fetch.linear != nil || len(fetch.branchPRs) != 1 || fetch.branchPRs[0] != 11 {
+		t.Fatalf("the PRs should still be fetched without asking Linear: %+v", fetch)
 	}
 }
 
