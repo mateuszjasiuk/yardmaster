@@ -70,4 +70,29 @@ func TestLinearProjectWithoutAKeyCommandNeverCallsLinear(t *testing.T) {
 	if !strings.Contains(entry.issuesErr, "[repos.r.linear] key_command") || entry.loading {
 		t.Fatalf("entry = %+v", entry)
 	}
+	if cmd := m.featureFetchCmd(false, false); cmd != nil || entry.prsTried.IsZero() {
+		t.Fatal("a fetch that can't start should wait a full interval, not run on every tick")
+	}
+}
+
+func TestAnAnswerForAnOldTrackerIsDropped(t *testing.T) {
+	m := featureModel(t)
+	project, other := "TOIL", "Rota"
+	if err := m.state.SetFeature("r/f", state.FeatureChange{LinearProject: &project}); err != nil {
+		t.Fatal(err)
+	}
+	m.featureBoards = map[string]featureBoard{"r/f": {loading: true}}
+	old := featureFetchedMsg{feature: "r/f", tracker: `Linear "TOIL"`, issues: &tracker.Board{Milestones: []string{"V1"}}}
+
+	m, _ = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureSet, Feature: "r/f", Change: &state.FeatureChange{LinearProject: &other}})
+	mm, _ := m.handleFeatureFetched(old)
+	if _, kept := mm.(Model).featureBoards["r/f"]; kept {
+		t.Fatal("TOIL's answer should not show as Rota's issues")
+	}
+
+	current := featureFetchedMsg{feature: "r/f", tracker: `Linear "Rota"`, issues: &tracker.Board{Milestones: []string{"R1"}}}
+	mm, _ = m.handleFeatureFetched(current)
+	if got := mm.(Model).featureBoards["r/f"].board.Milestones; len(got) != 1 || got[0] != "R1" {
+		t.Fatalf("Rota's own answer should be kept, got %v", got)
+	}
 }

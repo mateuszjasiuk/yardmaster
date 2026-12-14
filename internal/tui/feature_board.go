@@ -45,7 +45,10 @@ type featureBoard struct {
 // featureFetchedMsg is the answer of one fetch for feature. issues is nil when
 // the fetch read only PRs.
 type featureFetchedMsg struct {
-	feature   string
+	feature string
+	// tracker is the feature's tracker when the fetch started (trackerName),
+	// so an answer for a tracker changed since is dropped.
+	tracker   string
 	issues    *tracker.Board
 	issuesErr error
 	prs       map[int]tracker.PR
@@ -56,6 +59,7 @@ type featureFetchedMsg struct {
 // itself never touches the model.
 type featureFetch struct {
 	feature string
+	tracker string
 	dir     string
 	// linearProject or githubIssue is the tracker; neither means PRs only.
 	linearProject string
@@ -107,7 +111,7 @@ func (m *Model) startFeatureFetch(key string, withIssues bool) (featureFetch, er
 	now := time.Now()
 	fetch, err := m.featureFetchFor(key, withIssues)
 	if err != nil {
-		entry.issuesErr, entry.issuesTried = err.Error(), now
+		entry.issuesErr, entry.issuesTried, entry.prsTried = err.Error(), now, now
 		m.featureBoards[key] = entry
 		return featureFetch{}, err
 	}
@@ -146,7 +150,7 @@ func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, erro
 	}
 
 	fetch := featureFetch{
-		feature: key, dir: dir, withIssues: withIssues,
+		feature: key, tracker: trackerName(f), dir: dir, withIssues: withIssues,
 		linearProject: f.LinearProject, githubIssue: f.GitHubIssue,
 		board: m.featureBoards[key].board,
 	}
@@ -189,7 +193,7 @@ func (m *Model) linearFor(repoName string) (*tracker.Linear, error) {
 // the feature's worktrees link to, in the feature's repo. PRs in other repos
 // are not fetched. It runs gh and HTTP, so it stays off the UI loop.
 func runFeatureFetch(ctx context.Context, fetch featureFetch) featureFetchedMsg {
-	msg := featureFetchedMsg{feature: fetch.feature}
+	msg := featureFetchedMsg{feature: fetch.feature, tracker: fetch.tracker}
 	board := fetch.board
 	if fetch.withIssues {
 		fetched, err := fetchIssues(ctx, fetch)
@@ -230,8 +234,14 @@ func fetchIssues(ctx context.Context, fetch featureFetch) (tracker.Board, error)
 	return tracker.Board{}, nil
 }
 
-// handleFeatureFetched keeps a fetch's answer.
+// handleFeatureFetched keeps a fetch's answer. An answer for a feature that
+// was renamed, dropped or given another tracker while it ran is dropped: its
+// entry was already forgotten.
 func (m Model) handleFeatureFetched(msg featureFetchedMsg) (tea.Model, tea.Cmd) {
+	f, exists := m.state.Features[msg.feature]
+	if !exists || trackerName(f) != msg.tracker {
+		return m, nil
+	}
 	if m.featureBoards == nil {
 		m.featureBoards = map[string]featureBoard{}
 	}
