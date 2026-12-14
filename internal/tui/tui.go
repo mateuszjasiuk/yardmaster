@@ -159,6 +159,8 @@ type confirmState struct {
 	fingerprint string            // exact porcelain status disclosed before archive
 	merge       *stackMergeTarget // captured stack target; preserves its originating overlay
 	term        *termCloseTarget  // captured terminal target; immune to hidden-surface focus changes
+	fromCtl     bool              // opened for a `ym ctl remove`, not by the user
+	shownAt     time.Time         // when a fromCtl panel opened; keys are ignored for ctlRemoveGrace
 }
 
 type stackMergeTarget struct {
@@ -539,8 +541,10 @@ type Model struct {
 	// ctlSrv is the control socket `ym ctl` talks to; nil in tests. queueSent
 	// records when each workspace last had a queued message delivered, so the
 	// queue waits for that turn to start before sending the next (see
-	// deliverQueued). ctlRemoveKey parks a remove request from the socket
-	// until the deck can show the confirm panel for it.
+	// deliverQueued). ctlRemoves are `ym ctl remove` requests waiting for the
+	// user's answer, oldest first; ctlRemoveWaiting is set while a look for a
+	// quiet moment to ask is scheduled, and lastKeyAt says when the user last
+	// typed.
 	ctlSrv *ctl.Server
 	// focused is the session that was last told it has focus; termBlurred is
 	// set while the real terminal window does not have focus.
@@ -550,9 +554,11 @@ type Model struct {
 	// whenever no session has focus, so regaining focus runs it again.
 	focusDir string
 	// graphicsOut carries kitty image commands from sessions to the terminal.
-	graphicsOut  chan []byte
-	queueSent    map[string]time.Time
-	ctlRemoveKey string
+	graphicsOut      chan []byte
+	queueSent        map[string]time.Time
+	ctlRemoves       []ctlRemoveRequest
+	ctlRemoveWaiting bool
+	lastKeyAt        time.Time
 
 	// new-agent form (sub-state of the agent board)
 	formOpen     bool
@@ -1613,7 +1619,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.recomputeMatches()
 		m.recomputeActive()
 		m.computeRecentRanks()
-		m = m.showCtlRemove() // a parked `ym ctl remove`, once the deck is idle
 		var restore, newFocus tea.Cmd
 		if firstLoad && m.ctrl.RestoreSessions() {
 			m, restore = m.restoreSessions()
@@ -1687,6 +1692,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return next, cmd
+
+	case removeDoneMsg:
+		return m.removeDone(msg)
+
+	case ctlRemoveTickMsg:
+		return m.handleCtlRemoveTick()
 
 	case actionDoneMsg:
 		if msg.err != nil {
@@ -2123,11 +2134,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		m.lastKeyAt = time.Now()
 		return m.handleKey(msg)
 
 	case tea.PasteMsg:
 		// Bubble Tea v2 delivers bracketed paste as its own message type, not a
 		// KeyPressMsg, so it needs routing of its own — see handlePaste.
+		m.lastKeyAt = time.Now()
 		return m.leaveYMMode().handlePaste(msg)
 
 	case ymLetterBoxMsg:
@@ -4330,7 +4343,7 @@ func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.paletteOpen {
 		return m.handlePalette(msg)
 	}
-	if m.mode == modeConfirmMerge || m.mode == modeConfirmTermClose {
+	if m.mode == modeConfirmMerge || m.mode == modeConfirmTermClose || m.mode == modeConfirmRemove {
 		return m.handleGlobalConfirmKey(msg)
 	}
 	if msg.String() == m.keys.CommandPalette {
@@ -4651,7 +4664,6 @@ func (m Model) returnToDeck() (tea.Model, tea.Cmd) {
 	if len(m.active) > 0 {
 		m.focus = focusActive
 	}
-	m = m.showCtlRemove()
 	return m, m.loadCmd()
 }
 
@@ -5097,8 +5109,6 @@ func (m Model) handlePicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modeCreateName:
 		return m.handleCreateKey(msg)
-	case modeConfirmRemove:
-		return m.handleConfirmKey(msg)
 	case modeConfirmArchive:
 		return m.handleConfirmArchiveKey(msg)
 	case modeConfirmQuit:
@@ -5279,6 +5289,7 @@ func (m Model) beginRemove(it activeItem) Model {
 	m.confirm = confirmState{
 		title:   "REMOVE WORKTREE",
 		context: removeConfirmContext(it),
+		target:  &it,
 		options: []confirmOption{
 			{label: "remove worktree, keep branch", key: "b"},
 			{label: "remove worktree and delete branch", key: "y", danger: true},
@@ -5488,8 +5499,11 @@ func (m Model) beginMergeConfirm(key string, p stack.Params, st stack.StackStatu
 }
 
 func (m Model) handleGlobalConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.mode == modeConfirmTermClose {
+	switch m.mode {
+	case modeConfirmTermClose:
 		return m.handleConfirmTermCloseKey(msg)
+	case modeConfirmRemove:
+		return m.handleConfirmKey(msg)
 	}
 	return m.handleConfirmMergeKey(msg)
 }
@@ -5641,6 +5655,10 @@ func (m Model) handleCreateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // and deletes its branch, "b" removes it but keeps the branch, "v" opens the
 // diff for the review loop. Escape cancels; unrelated keys are ignored.
 func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	justOpened := m.confirm.fromCtl && time.Since(m.confirm.shownAt) < ctlRemoveGrace
+	if justOpened {
+		return m, nil
+	}
 	key := msg.String()
 	if confirmIsNav(key) {
 		m.confirm.cursor = m.confirmMove(key)
@@ -5649,24 +5667,22 @@ func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "enter" {
 		key = m.confirmSelectedKey()
 	}
+	if m.confirm.target == nil {
+		return m.clearConfirm(), nil
+	}
+	it := *m.confirm.target
+	removeKey := wsKey(it.repo.Name, it.view.WT.Name)
 	// "v" exits the prompt and opens the diff for the same worktree; from the
-	// diff, `x` loops back to this prompt (the review loop).
+	// diff, `x` loops back to this prompt (the review loop). A `ym ctl remove`
+	// keeps waiting, so its panel comes back once the diff closes.
 	if key == "v" {
-		it, ok := m.selectedActive()
 		m = m.clearConfirm()
-		if !ok {
-			return m, nil
-		}
 		return m.openDiff(it)
 	}
 	if key == "y" || key == "b" {
 		deleteBranch := key == "y"
-		it, ok := m.selectedActive()
 		m = m.clearConfirm()
-		if !ok {
-			return m, nil
-		}
-		m.stopWorkspace(wsKey(it.repo.Name, it.view.WT.Name))
+		m.stopWorkspace(removeKey)
 		r, wt := it.repo, it.view.WT
 		var flashTick tea.Cmd
 		if deleteBranch {
@@ -5674,13 +5690,26 @@ func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else {
 			flashTick = m.flashCmd("removing " + wt.Name + " (keeping branch)…")
 		}
-		remove := func() tea.Msg { return actionDoneMsg{err: m.ctrl.Remove(r, wt, deleteBranch)} }
+		remove := func() tea.Msg {
+			return removeDoneMsg{key: removeKey, deleteBranch: deleteBranch, err: m.ctrl.Remove(r, wt, deleteBranch)}
+		}
 		return m, tea.Batch(remove, flashTick)
 	}
-	if key == "esc" {
-		m = m.clearConfirm()
+	if key != "esc" {
+		return m, nil
 	}
-	return m, nil
+
+	// Only a cancel on the panel ym ctl opened answers a waiting request. A
+	// panel the user opened with x never showed the request, so its cancel
+	// leaves the request to come up on its own.
+	fromCtl := m.confirm.fromCtl
+	m = m.clearConfirm()
+	if !fromCtl {
+		return m, nil
+	}
+	m, answer := m.answerCtlRemove(removeKey, "ym ctl remove "+removeKey+": the user chose not to remove it.", false)
+
+	return m, answer
 }
 
 func (m Model) handleConfirmArchiveKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -5991,9 +6020,9 @@ func (m Model) handleDiff(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.diffView.offset = 0
 	case "x":
 		// Close the diff and re-enter the remove flow for the same worktree. The
-		// cursor can't have moved while the diff was modal, so selectedActive is
-		// still the diff's target.
-		it, ok := m.selectedActive()
+		// diff may have opened from a remove panel on any screen, so its target
+		// comes from the diff, not the deck cursor.
+		it, ok := m.activeByKey(m.diffView.key)
 		m.diffOpen = false
 		m.diffView = diffState{}
 		if ok && !it.view.WT.IsMain {

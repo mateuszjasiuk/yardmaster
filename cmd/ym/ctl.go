@@ -28,7 +28,8 @@ Talk to the running ym. Worktrees are named "repo/name".
   stop <repo/name> [--force]            close the worktree's sessions (keeps the worktree)
   open <repo/name>                      start a closed worktree's sessions, resuming its agents
   reopen <repo/name> [--force]          stop and open again (restarts its agents on the same conversations)
-  remove <repo/name>                    ask the user to confirm removing the worktree
+  remove <repo/name>                    ask the user to confirm removing the worktree; an agent
+                                        session gets the answer later as a message
   stage TEXT | --clear [--worktree repo/name]
                                         say what a session is at ("step 2", "review"), up to 16
                                         characters: your own, or the worktree's active session
@@ -241,6 +242,10 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 			return req, false, fmt.Errorf("%s takes one worktree", cmd)
 		}
 		req.Worktree = positional[0]
+		if req.Op == ctl.OpRemove {
+			// ym messages the asking session with the user's answer.
+			req.AgentToken = os.Getenv(session.AgentTokenEnv)
+		}
 	case "stage", "describe":
 		if err := parseSessionTextArgs(&req, ctl.Op(cmd), worktreeFlag, textArg(text, positional)); err != nil {
 			return req, false, err

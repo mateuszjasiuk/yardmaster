@@ -13,7 +13,7 @@ ym ctl interrupt myrepo/fix-login          # press Escape in that agent
 ym ctl stop myrepo/fix-login               # close its sessions, keep the worktree
 ym ctl open myrepo/fix-login               # start them again, resuming its agents
 ym ctl reopen myrepo/fix-login             # stop and open: restart its agents on the same conversations
-ym ctl remove myrepo/fix-login             # asks you to confirm in the deck
+ym ctl remove myrepo/fix-login             # asks you to confirm, on any screen
 ym ctl stage "step 2"                      # from an agent: say what this session is at
 ym ctl stage "in review" --worktree myrepo/fix-login  # the same for a worktree's active session
 ym ctl describe "Redirect loop after login" # from an agent: say what this session is about
@@ -71,8 +71,12 @@ ym ctl describe "Redirect loop after login" # from an agent: say what this sessi
   conversation's model itself, but a `model` setting of `haiku` or `opusplan` can override it. If
   ym has to start a new conversation because the old transcript is gone, it uses the default
   model. With Codex the flag is untested.
-- `remove` never deletes on its own: it raises ym's usual remove panel the next time you are on
-  the deck. It is refused while ym is still creating that worktree.
+- `remove` never deletes on its own: it raises ym's usual remove panel on whatever screen you are
+  on, once you have stopped typing for a moment (1.5 s), so it doesn't take a key meant for an
+  agent. That panel starts on "cancel" and ignores keys for half a second after it opens. Several
+  requests wait in line and come one after another. When run from an agent session, ym later sends
+  that session a message with your answer. It is refused while ym is still creating that
+  worktree.
 - `ym ctl` cannot answer an agent's permission prompt or question. The `!` badge and the attention
   key show which worktree is waiting; you answer there.
 - A repo's main checkout is `<repo>/main` (`ym ctl open <repo>/main`). `ym ctl` refuses to spawn
