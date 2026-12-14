@@ -19,11 +19,12 @@ import (
 const (
 	overviewSessions = iota
 	overviewIssues
+	overviewTimeline
 	overviewViewCount
 )
 
 // overviewViewNames are the views' names in the tab line, by view.
-var overviewViewNames = []string{"Sessions", "Issues"}
+var overviewViewNames = []string{"Sessions", "Issues", "Timeline"}
 
 // issueRow is one line of the Issues view. A row with a key can be selected:
 // an issue ("issue:SCH-1106") or a PR ("pr:3083"). url is what o opens, and

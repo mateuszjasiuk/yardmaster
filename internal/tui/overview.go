@@ -36,10 +36,13 @@ type notesReading struct {
 // overviewTickMsg asks for the next check of the notes.
 type overviewTickMsg struct{}
 
-// overviewNotesMsg carries a reading of the notes folder dir.
+// overviewNotesMsg carries a reading of the notes folder dir, and of the
+// timeline file timelinePath.
 type overviewNotesMsg struct {
-	dir     string
-	reading notesReading
+	dir          string
+	reading      notesReading
+	timelinePath string
+	timeline     timelineReading
 }
 
 // overviewRow is one selectable row of the overview: a session (its worktree's
@@ -124,9 +127,14 @@ func (m Model) overviewNotesDir() string {
 func (m Model) readOverviewNotesCmd() tea.Cmd {
 	dir := m.overviewNotesDir()
 	last := m.overviewNotes[dir]
+	timelinePath := m.overviewTimelinePath()
+	lastTimeline := m.overviewTimelines[timelinePath]
 
 	return func() tea.Msg {
-		return overviewNotesMsg{dir: dir, reading: readNotes(dir, last)}
+		return overviewNotesMsg{
+			dir: dir, reading: readNotes(dir, last),
+			timelinePath: timelinePath, timeline: readTimeline(timelinePath, lastTimeline),
+		}
 	}
 }
 
@@ -136,6 +144,10 @@ func (m Model) handleOverviewNotes(msg overviewNotesMsg) (tea.Model, tea.Cmd) {
 		m.overviewNotes = map[string]notesReading{}
 	}
 	m.overviewNotes[msg.dir] = msg.reading
+	if m.overviewTimelines == nil {
+		m.overviewTimelines = map[string]timelineReading{}
+	}
+	m.overviewTimelines[msg.timelinePath] = msg.timeline
 	fetch := m.featureFetchCmd(false, false)
 
 	return m, tea.Batch(fetch, tea.Tick(overviewNotesEvery, func(time.Time) tea.Msg { return overviewTickMsg{} }))
@@ -176,8 +188,11 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			fetch := m.featureFetchCmd(false, true)
 			return m, fetch
 		}
-		if m.overviewView == overviewIssues {
+		switch m.overviewView {
+		case overviewIssues:
 			return m.handleIssuesKey(feature, msg.String())
+		case overviewTimeline:
+			return m.handleTimelineKey(msg.String())
 		}
 	}
 	rows := m.overviewRows()
@@ -302,6 +317,9 @@ func (m Model) renderOverview(w, h int) string {
 	case m.overviewView == overviewIssues:
 		header := []string{m.overviewTabs(), "", "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name)}
 		lines = append(header, m.overviewIssuesLines(key, w, h-len(header))...)
+	case m.overviewView == overviewTimeline:
+		header := []string{m.overviewTabs(), "", "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name) + countStyle.Render(" · "+m.overviewTimelinePath())}
+		lines = append(header, m.overviewTimelineLines(key, w, h-len(header))...)
 	default:
 		// The sessions view starts with an empty line; the tabs take it.
 		lines = m.overviewFeatureLines(key, w, h)

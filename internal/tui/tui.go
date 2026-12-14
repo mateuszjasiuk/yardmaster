@@ -605,8 +605,12 @@ type Model struct {
 	// Issues), and overviewIssueSelected the selected row's key in Issues.
 	overviewView          int
 	overviewIssueSelected string
-	featureBoards         map[string]featureBoard
-	linearClients         map[string]*tracker.Linear
+	// overviewTimelines are the last readings of each timeline file, by path,
+	// and overviewTimelineScroll how many lines the Timeline view is scrolled.
+	overviewTimelines      map[string]timelineReading
+	overviewTimelineScroll int
+	featureBoards          map[string]featureBoard
+	linearClients          map[string]*tracker.Linear
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist

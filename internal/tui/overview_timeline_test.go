@@ -1,0 +1,80 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/gantt"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
+)
+
+const testTimeline = "```mermaid\ngantt\n    dateFormat YYYY-MM-DD\n    excludes weekends\n" +
+	"    section Api\n" +
+	"    SCH-1 api reads   :done, a1, 2026-12-07, 2026-12-08\n" +
+	"    SCH-2 api writes  :crit, a2, 2026-12-09, 2026-12-11\n" +
+	"    V1                :milestone, v1, 2026-12-14, 0d\n```\n"
+
+// timelineModel is issuesModel on the Timeline view, with testTimeline in the
+// feature's notes, read once as the tick would.
+func timelineModel(t *testing.T) Model {
+	t.Helper()
+	m := issuesModel(t)
+	notes := m.state.Features["r/f"].Notes
+	if err := os.WriteFile(filepath.Join(notes, timelineFile), []byte(testTimeline), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.overviewView = overviewTimeline
+
+	return readOverviewNotes(t, m)
+}
+
+func TestTimelineViewDrawsSectionsBarsAndTheMilestone(t *testing.T) {
+	m := timelineModel(t)
+	got := ansi.Strip(m.renderOverview(120, 30))
+
+	for _, want := range []string{"Api", "done", "critical, not started", "SCH-1 api reads", "◆"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	// Six working days at 4 columns each: SCH-1 fills the first two days.
+	var reads string
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "SCH-1 api reads") {
+			reads = line
+		}
+	}
+	if !strings.Contains(reads, " "+strings.Repeat("█", 8)+" ") {
+		t.Errorf("SCH-1's bar should cover two days of 4 columns:\n%q", reads)
+	}
+}
+
+func TestTimelineSaysWhyThereIsNone(t *testing.T) {
+	m := issuesModel(t)
+	m.overviewView = overviewTimeline
+	m = readOverviewNotes(t, m)
+
+	if got := ansi.Strip(m.renderOverview(120, 30)); !strings.Contains(got, "no timeline: the file doesn't exist") {
+		t.Errorf("no reason given:\n%s", got)
+	}
+}
+
+func TestTimelineColoursByLiveStatusFirst(t *testing.T) {
+	notStarted := gantt.Task{Ticket: "SCH-2", Tags: []string{"crit"}}
+	inReview := map[string]tracker.Kind{"SCH-2": tracker.KindReview}
+
+	if got := timelineStyle(notStarted, inReview).Render("x"); got != identityStyle.Render("x") {
+		t.Error("an issue in review should be purple, whatever the chart says")
+	}
+	if got := timelineStyle(notStarted, nil).Render("x"); got != errStyle.Render("x") {
+		t.Error("critical work not started should be red")
+	}
+	done := gantt.Task{Ticket: "SCH-9", Tags: []string{"done"}}
+	if got := timelineStyle(done, nil).Render("x"); got != liveStyle.Render("x") {
+		t.Error("a ticket Linear doesn't know keeps the chart's done")
+	}
+}
