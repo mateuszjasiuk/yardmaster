@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/config"
+	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/gantt"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
@@ -110,6 +111,9 @@ func (m Model) overviewTimelineLines(key string, w, h int) []string {
 	kinds := issueKinds(m.featureBoards[key].board)
 
 	head := []string{"  " + timelineLegend()}
+	if note := m.timelineColourNote(key); note != "" {
+		head = append(head, "  "+dimStyle.Render(truncateTo(note, w-2)))
+	}
 	for _, problem := range chart.Problems {
 		head = append(head, "  "+errStyle.Render(truncateTo(problem, w-2)))
 	}
@@ -135,6 +139,24 @@ func (m Model) overviewTimelineLines(key string, w, h int) []string {
 	}
 
 	return append(lines, footer...)
+}
+
+// timelineColourNote says when the bars' colours don't come from live
+// statuses, and why; "" when they do.
+func (m Model) timelineColourNote(key string) string {
+	entry := m.featureBoards[key]
+	switch {
+	case trackerName(m.state.Features[key]) == "":
+		return "Colours come from the chart's tags: the feature has no tracker."
+	case entry.issuesAt.IsZero() && entry.issuesErr != "":
+		return "Colours come from the chart's tags: the issues couldn't be fetched (" + entry.issuesErr + ")."
+	case entry.issuesAt.IsZero():
+		return "Colours come from the chart's tags until the issues are fetched."
+	case entry.issuesErr != "":
+		return "Colours are from the issues fetched " + ctl.Ago(entry.issuesAt, time.Now()) + "; the last fetch failed: " + entry.issuesErr
+	}
+
+	return ""
 }
 
 // handleTimelineKey scrolls the Timeline view.

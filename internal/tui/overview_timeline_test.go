@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -76,5 +77,20 @@ func TestTimelineColoursByLiveStatusFirst(t *testing.T) {
 	done := gantt.Task{Ticket: "SCH-9", Tags: []string{"done"}}
 	if got := timelineStyle(done, nil).Render("x"); got != liveStyle.Render("x") {
 		t.Error("a ticket Linear doesn't know keeps the chart's done")
+	}
+}
+
+func TestTimelineSaysWhenItsColoursAreNotLive(t *testing.T) {
+	m := timelineModel(t)
+	if got := ansi.Strip(m.renderOverview(140, 30)); strings.Contains(got, "Colours come from") || strings.Contains(got, "Colours are from") {
+		t.Fatalf("fresh issues need no note:\n%s", got)
+	}
+
+	entry := m.featureBoards["r/f"]
+	entry.issuesAt, entry.issuesErr = time.Time{}, "Linear refused the API key"
+	m.featureBoards["r/f"] = entry
+	got := ansi.Strip(m.renderOverview(140, 30))
+	if !strings.Contains(got, "Colours come from the chart's tags: the issues couldn't be fetched (Linear refused the API key).") {
+		t.Fatalf("no note after a failed fetch:\n%s", got)
 	}
 }
