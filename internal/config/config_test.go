@@ -157,6 +157,7 @@ func TestDefaultKeymap(t *testing.T) {
 		"goto_editor":  d.Keys.GotoEditor,
 		"goto_agent":   d.Keys.GotoAgent,
 		"goto_term":    d.Keys.GotoTerm,
+		"goto_over":    d.Keys.GotoOverview,
 		"palette":      d.Keys.Palette,
 		"board_new":    d.Keys.BoardNew,
 		"board_rst":    d.Keys.BoardRestart,
@@ -183,7 +184,7 @@ func TestDefaultKeymap(t *testing.T) {
 	}
 	want := map[string]string{
 		"cycle": "alt+]", "cycle_back": "alt+[",
-		"goto_editor": "alt+1", "goto_agent": "alt+2", "goto_term": "alt+3",
+		"goto_editor": "alt+1", "goto_agent": "alt+2", "goto_term": "alt+3", "goto_over": "ctrl+4",
 		"palette": "alt+a", "global": "alt+g",
 		"board_new": "ctrl+e", "board_rst": "ctrl+r", "board_rm": "ctrl+d", "board_dis": "ctrl+x", "board_up": "ctrl+k", "board_down": "ctrl+j", "prompt": "alt+y", "back": "alt+b",
 		"next_wt": "", "prev_wt": "", "stacks": "", "popup": "", "side_panel": "", "side_by_side": "ctrl+shift+\\",
@@ -389,15 +390,15 @@ func TestExpandTilde(t *testing.T) {
 	if err != nil {
 		t.Skip("no home dir")
 	}
-	got, err := expandTilde("~/repos")
+	got, err := ExpandTilde("~/repos")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(home, "repos"); got != want {
-		t.Fatalf("expandTilde = %q, want %q", got, want)
+		t.Fatalf("ExpandTilde = %q, want %q", got, want)
 	}
-	if got, _ := expandTilde("/abs/path"); got != "/abs/path" {
-		t.Fatalf("expandTilde left absolute path alone: %q", got)
+	if got, _ := ExpandTilde("/abs/path"); got != "/abs/path" {
+		t.Fatalf("ExpandTilde left absolute path alone: %q", got)
 	}
 }
 

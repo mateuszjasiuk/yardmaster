@@ -60,27 +60,35 @@ const (
 	screenPicker screen = iota
 	screenEditor
 	screenAgent
+	// screenOverview shows the current worktree's feature: its sessions and the
+	// open questions in its notes.
+	screenOverview
 	screenTerminal
 	screenSetup
 )
 
-// next cycles among the session views (editor → agent → terminal → editor).
+// next cycles among the session views (editor → agent → overview → terminal →
+// editor).
 func (s screen) next() screen {
 	switch s {
 	case screenEditor:
 		return screenAgent
 	case screenAgent:
+		return screenOverview
+	case screenOverview:
 		return screenTerminal
 	default:
 		return screenEditor
 	}
 }
 
-// prev cycles among the session views in reverse (editor → terminal → agent →
-// editor), mirroring next.
+// prev cycles among the session views in reverse (editor → terminal → overview
+// → agent → editor), mirroring next.
 func (s screen) prev() screen {
 	switch s {
 	case screenTerminal:
+		return screenOverview
+	case screenOverview:
 		return screenAgent
 	case screenAgent:
 		return screenEditor
@@ -570,6 +578,20 @@ type Model struct {
 	plasma         *plasma.Field
 	plasmaWidthPct int
 	plasmaTicking  bool
+
+	// The feature overview. overviewNotes are the last readings of each
+	// feature's notes folder, by its path; overviewTicking is true while a
+	// check is pending, which happens only while the overview is on screen.
+	// overviewPick is the feature picked from the list in a worktree that is
+	// in none, and overviewPickIn that worktree's key: another such worktree
+	// shows the list again. overviewSelected is the key of the selected row (a
+	// session's worktree, or a feature in the list), so the selection stays on
+	// it when a session moves up because it now waits for the user.
+	overviewNotes    map[string]notesReading
+	overviewTicking  bool
+	overviewPick     string
+	overviewPickIn   string
+	overviewSelected string
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist
@@ -1458,6 +1480,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			model.loadingTicking = true
 			cmd = tea.Batch(cmd, scheduleLoadingTick())
 		}
+		// And for the overview's checks of the notes, which run only while it
+		// is on screen.
+		if !model.overviewTicking && model.screen == screenOverview {
+			model.overviewTicking = true
+			cmd = tea.Batch(cmd, model.readOverviewNotesCmd())
+		}
 		return model, cmd
 	}
 	return mm, cmd
@@ -1600,6 +1628,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// freshness window (the deck's `r` re-kicks with force).
 		return m, tea.Batch(append(m.kickStackFetches(false), restore, newFocus, m.refreshGhStacksCmd(), fetchPRs)...)
 
+	case overviewTickMsg:
+		return m.handleOverviewTick()
+	case overviewNotesMsg:
+		return m.handleOverviewNotes(msg)
 	case loadingTickMsg:
 		// The restore can only move on and end here: its panes' first draws
 		// don't send a message of their own.
@@ -3186,6 +3218,7 @@ func (m Model) paletteCommands() []paletteCmd {
 		cmds = append(cmds,
 			paletteCmd{title: "go to editor", hint: m.actionHint("goto_editor"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenEditor) }},
 			paletteCmd{title: "go to agent", hint: m.actionHint("goto_agent"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenAgent) }},
+			paletteCmd{title: "go to feature overview", hint: m.actionHint("goto_overview"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenOverview) }},
 			paletteCmd{title: "go to terminal", hint: m.actionHint("goto_term"), run: func(m Model) (tea.Model, tea.Cmd) { return m.gotoScreen(screenTerminal) }},
 		)
 		if m.screen != screenPicker {
@@ -4381,6 +4414,8 @@ func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.gotoScreen(screenEditor)
 	case m.keys.GotoAgent:
 		return m.gotoScreen(screenAgent)
+	case m.keys.GotoOverview:
+		return m.gotoScreen(screenOverview)
 	case m.keys.GotoTerm:
 		return m.gotoScreen(screenTerminal)
 	}
@@ -4538,6 +4573,9 @@ func (m Model) handleSessionKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.rotateAgent(+1)
 	case m.keys.PrevAgent:
 		return m.rotateAgent(-1)
+	}
+	if m.screen == screenOverview {
+		return m.handleOverviewKey(msg)
 	}
 	// Side by side, the pane focus keys also move between nvim and the agent.
 	// With no pane that way the key goes on to the program, which may use it.

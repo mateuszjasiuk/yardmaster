@@ -59,8 +59,12 @@ func TestYMModeMoveKeysStayOpen(t *testing.T) {
 		t.Fatalf("3 should show the agent and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
 	m = typeKeys(t, m, letter('4'))
+	if m.screen != screenOverview || !m.ymMode {
+		t.Fatalf("4 should show the feature overview and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+	}
+	m = typeKeys(t, m, letter('5'))
 	if m.screen != screenTerminal || !m.ymMode {
-		t.Fatalf("4 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
+		t.Fatalf("5 should show the terminal and keep ym mode, got screen %v ym %v", m.screen, m.ymMode)
 	}
 	m = typeKeys(t, m, letter('i'))
 	if m.ymMode {

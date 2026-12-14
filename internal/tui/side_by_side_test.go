@@ -158,8 +158,12 @@ func TestSideBySideIsOneStopWhenCycling(t *testing.T) {
 	m := pressSideBySide(t, sideBySideModel(t, 150))
 
 	m = pressCycle(t, m, true)
+	if m.screen != screenOverview {
+		t.Fatalf("from nvim side by side, cycle should go to the overview, got %v", m.screen)
+	}
+	m = pressCycle(t, m, true)
 	if m.screen != screenTerminal {
-		t.Fatalf("from nvim side by side, cycle should go to the terminal, got %v", m.screen)
+		t.Fatalf("from the overview, cycle should go to the terminal, got %v", m.screen)
 	}
 	m = pressCycle(t, m, true)
 	if m.screen != screenEditor {
@@ -172,13 +176,20 @@ func TestSideBySideIsOneStopWhenCycling(t *testing.T) {
 		t.Fatalf("from the agent side by side, cycle back should go to the terminal, got %v", m.screen)
 	}
 	m = pressCycle(t, m, false)
+	if m.screen != screenOverview {
+		t.Fatalf("back from the terminal, cycle should go to the overview, got %v", m.screen)
+	}
+	m = pressCycle(t, m, false)
 	if m.screen != screenAgent {
-		t.Fatalf("back from the terminal, the agent used last should have focus, got %v", m.screen)
+		t.Fatalf("back from the overview, the agent used last should have focus, got %v", m.screen)
 	}
 
 	m = pressSideBySide(t, m)
+	if m = pressCycle(t, m, true); m.screen != screenOverview {
+		t.Fatalf("one at a time, cycle goes agent → overview, got %v", m.screen)
+	}
 	if m = pressCycle(t, m, true); m.screen != screenTerminal {
-		t.Fatalf("one at a time, cycle goes agent → terminal as before, got %v", m.screen)
+		t.Fatalf("one at a time, cycle goes overview → terminal, got %v", m.screen)
 	}
 	if m = pressCycle(t, m, true); m.screen != screenEditor {
 		t.Fatalf("one at a time, cycle goes terminal → nvim as before, got %v", m.screen)

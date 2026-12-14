@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 )
 
 func TestParseCtlArgs(t *testing.T) {
@@ -46,6 +47,9 @@ func TestParseCtlArgs(t *testing.T) {
 		{args: []string{"feature", "list"}, want: ctl.Request{Op: ctl.OpFeatureList}},
 		{args: []string{"feature", "drop", "r/f"}, want: ctl.Request{Op: ctl.OpFeatureDrop, Feature: "r/f"}},
 		{args: []string{"feature", "drop", "f"}, wantErr: true},
+		{args: []string{"feature", "show", "r/f"}, want: ctl.Request{Op: ctl.OpFeatureShow, Feature: "r/f"}},
+		{args: []string{"feature", "show", "f"}, wantErr: true},
+		{args: []string{"feature", "show"}, wantErr: true},
 		{args: []string{"feature", "rename"}, wantErr: true},
 		{args: []string{"feature"}, wantErr: true},
 		{args: []string{"dance"}, wantErr: true},
@@ -197,6 +201,39 @@ func TestFormatFeatureAndMembership(t *testing.T) {
 	line = formatWorktree(ctl.WorktreeInfo{Key: "r/main", Name: "(main)", Feature: "r/f", Manager: true})
 	if !strings.Contains(line, "  feature=f manager") {
 		t.Fatalf("the manager should be marked: %q", line)
+	}
+}
+
+func TestFormatOverview(t *testing.T) {
+	overview := ctl.FeatureOverview{
+		FeatureInfo: ctl.FeatureInfo{Key: "r/f", Manager: "r/lead", Notes: "~/n"},
+		Sessions: []ctl.WorktreeInfo{
+			{Key: "r/a", Open: true, Agents: []ctl.AgentInfo{{Provider: "Claude", Label: "Ditto", Stage: "ready"}}},
+			{Key: "r/lead", Open: true, Agents: []ctl.AgentInfo{{Provider: "Claude", Label: "Ekans", Status: "busy"}}},
+		},
+		Questions: []questions.Question{{Line: 12, Text: "R14: ask Tali"}},
+	}
+
+	got := formatOverview(overview)
+
+	want := "r/f  manager=r/lead  notes=~/n\n" +
+		"sessions (1 waiting for you):\n" +
+		"  ! r/a  open  Claude:Ditto [ready]\n" +
+		"    r/lead  open  Claude:Ekans=busy\n" +
+		"open questions (1, in decisions.md):\n" +
+		"  12: R14: ask Tali\n"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFormatOverviewSaysWhyNoQuestions(t *testing.T) {
+	overview := ctl.FeatureOverview{FeatureInfo: ctl.FeatureInfo{Key: "r/f"}, NotesProblem: "no notes folder"}
+
+	got := formatOverview(overview)
+
+	if !strings.HasSuffix(got, "open questions: no notes folder\n") {
+		t.Fatalf("got:\n%s", got)
 	}
 }
 

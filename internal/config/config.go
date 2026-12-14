@@ -249,14 +249,17 @@ type Usage struct {
 // Keys are the reserved keystrokes ym handles instead of forwarding to an
 // embedded session.
 type Keys struct {
-	// Cycle moves one session view to the right (nvim → claude → term → nvim).
+	// Cycle moves one session view to the right (nvim → claude → feature
+	// overview → term → nvim).
 	Cycle string `toml:"cycle"`
 	// CycleBack moves one session view to the left (the reverse of Cycle).
 	CycleBack string `toml:"cycle_back"`
-	// GotoEditor / GotoAgent / GotoTerm jump straight to that session view.
-	GotoEditor string `toml:"goto_editor"`
-	GotoAgent  string `toml:"goto_agent"`
-	GotoTerm   string `toml:"goto_term"`
+	// GotoEditor / GotoAgent / GotoOverview / GotoTerm jump straight to that
+	// session view.
+	GotoEditor   string `toml:"goto_editor"`
+	GotoAgent    string `toml:"goto_agent"`
+	GotoOverview string `toml:"goto_overview"`
+	GotoTerm     string `toml:"goto_term"`
 	// Picker returns to the YM picker.
 	Picker string `toml:"picker"`
 	// Palette opens the agent board: a search over every agent across all open
@@ -431,7 +434,7 @@ const TypeInPane = "type_in_pane"
 // DefaultLeaderLetters are the ym mode letters, by `[keys]` name.
 func DefaultLeaderLetters() map[string]string {
 	return map[string]string{
-		"picker": "1", "goto_editor": "2", "goto_agent": "3", "goto_term": "4",
+		"picker": "1", "goto_editor": "2", "goto_agent": "3", "goto_overview": "4", "goto_term": "5",
 		"next_worktree": "]", "prev_worktree": "[",
 		"next_agent": ".", "prev_agent": ",",
 		"term_focus_left": "h", "term_focus_down": "j", "term_focus_up": "k", "term_focus_right": "l",
@@ -465,6 +468,10 @@ func Default() Config {
 		Keys: Keys{
 			Cycle: "alt+]", CycleBack: "alt+[",
 			GotoEditor: "alt+1", GotoAgent: "alt+2", GotoTerm: "alt+3",
+			// ctrl+4 matches the overview's ym mode letter; no program in a
+			// pane uses it. Without the kitty keyboard protocol the terminal
+			// sends it as ctrl+\, so then only the letter works.
+			GotoOverview: "ctrl+4",
 			// The chords that take keys programs use (deck, worktrees, stacks,
 			// stack popup, flag, session list) are off: ym mode has a letter
 			// for each of them.
@@ -618,7 +625,7 @@ func (c Config) WorktreeFilesFor(repoName string) WorktreeFiles {
 // ResolveRoot expands ~ and makes root absolute, returning an error if it
 // doesn't point to an existing directory.
 func ResolveRoot(root string) (string, error) {
-	expanded, err := expandTilde(root)
+	expanded, err := ExpandTilde(root)
 	if err != nil {
 		return "", err
 	}
@@ -895,7 +902,10 @@ func pathWithin(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-func expandTilde(path string) (string, error) {
+// ExpandTilde returns path with a leading "~" or "~/" replaced by the home
+// directory: "~/notae/f" gives "/Users/me/notae/f". Other paths come back as
+// they are.
+func ExpandTilde(path string) (string, error) {
 	if path == "~" || len(path) >= 2 && path[:2] == "~/" {
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -137,5 +140,94 @@ func TestCtlFeatureDropKeepsWorktrees(t *testing.T) {
 	}
 	if _, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpList}); len(resp.Worktrees) != 3 || resp.Worktrees[1].Feature != "" {
 		t.Fatalf("worktrees should stay, without a feature: %+v", resp.Worktrees)
+	}
+}
+
+// featureShow runs `feature show` for r/f and waits for its reply, which comes
+// from a command because it reads the notes.
+func featureShow(t *testing.T, m Model) ctl.Response {
+	t.Helper()
+	p, ch := pending(ctl.Request{Op: ctl.OpFeatureShow, Feature: "r/f"})
+	_, cmd := m.ctlFeatureShow(p)
+	if cmd != nil {
+		cmd()
+	}
+	return <-ch
+}
+
+func TestCtlFeatureShowListsSessionsAndOpenQuestions(t *testing.T) {
+	m := featureModel(t)
+	notes := t.TempDir()
+	m.state.Features["r/f"].Notes = notes
+	decisions := "## Open questions for the user\n- R14: ask Tali\n- (Closed) done\n"
+	if err := os.WriteFile(filepath.Join(notes, "decisions.md"), []byte(decisions), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := featureShow(t, m)
+
+	o := resp.Overview
+	if !resp.OK || o == nil {
+		t.Fatalf("resp = %+v", resp)
+	}
+	if len(o.Sessions) != 2 || o.Sessions[0].Key != "r/main" || o.Sessions[1].Key != "r/a" {
+		t.Fatalf("want the manager, then a: %+v", o.Sessions)
+	}
+	if len(o.Questions) != 1 || o.Questions[0].Text != "R14: ask Tali" || o.Questions[0].Line != 2 || o.NotesProblem != "" {
+		t.Fatalf("questions = %+v, problem %q", o.Questions, o.NotesProblem)
+	}
+}
+
+func TestSortWaitingFirstKeepsTheOrderWithinEachGroup(t *testing.T) {
+	// More than 12 sessions: below that Go sorts by insertion, which keeps the
+	// order anyway, so the spec couldn't tell a stable sort from another one.
+	var sessions []ctl.WorktreeInfo
+	var wantWaiting, wantOthers []string
+	for i := range 16 {
+		key := fmt.Sprintf("r/s%02d", i)
+		session := ctl.WorktreeInfo{Key: key, Agents: []ctl.AgentInfo{{Status: "idle"}}}
+		if i%3 == 0 {
+			session.Agents[0].Stage = "ready"
+			wantWaiting = append(wantWaiting, key)
+		} else {
+			wantOthers = append(wantOthers, key)
+		}
+		sessions = append(sessions, session)
+	}
+
+	sortWaitingFirst(sessions)
+
+	var keys []string
+	for _, session := range sessions {
+		keys = append(keys, session.Key)
+	}
+	want := append(wantWaiting, wantOthers...)
+	if got := strings.Join(keys, " "); got != strings.Join(want, " ") {
+		t.Fatalf("order = %s\nwant    %s", got, strings.Join(want, " "))
+	}
+}
+
+func TestCtlFeatureShowSaysWhyThereAreNoQuestions(t *testing.T) {
+	m := featureModel(t)
+	notes := t.TempDir()
+
+	m.state.Features["r/f"].Notes = notes
+	if o := featureShow(t, m).Overview; o.NotesProblem != "no decisions.md in "+notes {
+		t.Fatalf("missing file: %q", o.NotesProblem)
+	}
+
+	m.state.Features["r/f"].Notes = ""
+	if o := featureShow(t, m).Overview; !strings.HasPrefix(o.NotesProblem, "no notes folder") {
+		t.Fatalf("no notes: %q", o.NotesProblem)
+	}
+}
+
+func TestCtlFeatureShowRefusesAnUnknownFeature(t *testing.T) {
+	m := featureModel(t)
+
+	_, resp := ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureShow, Feature: "r/nope"})
+
+	if resp.OK || !strings.Contains(resp.Error, "no feature r/nope") {
+		t.Fatalf("resp = %+v", resp)
 	}
 }

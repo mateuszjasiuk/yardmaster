@@ -48,14 +48,18 @@ func (m Model) sideBySideShown() bool {
 }
 
 // cycleScreen moves to the next session view, or the previous one. While nvim
-// and the agent are side by side they are one stop, and coming back from the
-// terminal focuses the one used last.
+// and the agent are side by side they are one stop (side by side → overview →
+// terminal → side by side), and coming back to it focuses the one used last.
 func (m Model) cycleScreen(forward bool) Model {
+	backToPair := forward && m.screen == screenTerminal || !forward && m.screen == screenOverview
 	switch {
 	case m.sideBySideShown():
 		m = m.rememberSideBySideFocus()
 		m.screen = screenTerminal
-	case m.screen == screenTerminal && m.sideBySideIn(m.current.ws):
+		if forward {
+			m.screen = screenOverview
+		}
+	case backToPair && m.current != nil && m.sideBySideIn(m.current.ws):
 		m.screen = screenEditor
 		if s, ok := m.sideBySideFocus[m.current.key]; ok {
 			m.screen = s

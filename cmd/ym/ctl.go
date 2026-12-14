@@ -10,6 +10,7 @@ import (
 
 	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
@@ -40,6 +41,8 @@ Talk to the running ym. Worktrees are named "repo/name".
   feature add <repo/feature> <repo/name>
                                         add an existing worktree to a feature
   feature list [--json]                 every feature, with its manager, worktrees and stacks
+  feature show <repo/feature> [--json]  the feature's sessions (those waiting for you first, marked !)
+                                        and the open questions in its notes' decisions.md
   feature drop <repo/feature>           forget a feature (its worktrees stay)
 
 "-" reads the text from stdin. Set YM_SOCKET to choose between several running ym instances.`
@@ -295,7 +298,7 @@ func textArg(text *string, rest []string) string {
 // parseFeatureArgs fills req for `ym ctl feature <sub> …`.
 func parseFeatureArgs(req *ctl.Request, positional []string) error {
 	if len(positional) == 0 {
-		return fmt.Errorf("feature takes new, add, list or drop")
+		return fmt.Errorf("feature takes new, add, list, show or drop")
 	}
 	sub, args := positional[0], positional[1:]
 
@@ -314,6 +317,12 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 		req.Feature, req.Worktree = args[0], args[1]
 	case "list":
 		req.Op = ctl.OpFeatureList
+	case "show":
+		req.Op = ctl.OpFeatureShow
+		if len(args) != 1 {
+			return fmt.Errorf("feature show takes one feature")
+		}
+		req.Feature = args[0]
 	case "drop":
 		req.Op = ctl.OpFeatureDrop
 		if len(args) != 1 {
@@ -321,7 +330,7 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 		}
 		req.Feature = args[0]
 	default:
-		return fmt.Errorf("unknown feature command %q (new, add, list or drop)", sub)
+		return fmt.Errorf("unknown feature command %q (new, add, list, show or drop)", sub)
 	}
 	return nil
 }
@@ -345,6 +354,10 @@ func printCtl(req ctl.Request, resp ctl.Response) {
 		}
 		for _, f := range resp.Features {
 			fmt.Println(formatFeature(f))
+		}
+	case ctl.OpFeatureShow:
+		if resp.Overview != nil {
+			fmt.Print(formatOverview(*resp.Overview))
 		}
 	case ctl.OpSummary:
 		s := resp.Summary
@@ -468,6 +481,43 @@ func formatFeature(f ctl.FeatureInfo) string {
 	if f.Notes != "" {
 		b.WriteString("  notes=" + f.Notes)
 	}
+	return b.String()
+}
+
+// formatOverview renders `feature show`: the feature, one line per session with
+// "!" before those waiting for the user, then the open questions with the line
+// each starts on in decisions.md.
+func formatOverview(overview ctl.FeatureOverview) string {
+	var b strings.Builder
+	b.WriteString(formatFeature(overview.FeatureInfo) + "\n")
+
+	waiting := 0
+	for _, session := range overview.Sessions {
+		if session.WaitsForUser() {
+			waiting++
+		}
+	}
+	fmt.Fprintf(&b, "sessions (%d waiting for you):\n", waiting)
+	for _, session := range overview.Sessions {
+		mark := "  "
+		if session.WaitsForUser() {
+			mark = "! "
+		}
+		b.WriteString("  " + mark + formatWorktree(session) + "\n")
+	}
+
+	switch {
+	case overview.NotesProblem != "":
+		b.WriteString("open questions: " + overview.NotesProblem + "\n")
+	case len(overview.Questions) == 0:
+		b.WriteString("open questions: nothing open\n")
+	default:
+		fmt.Fprintf(&b, "open questions (%d, in %s):\n", len(overview.Questions), questions.File)
+		for _, question := range overview.Questions {
+			fmt.Fprintf(&b, "  %d: %s\n", question.Line, question.Text)
+		}
+	}
+
 	return b.String()
 }
 

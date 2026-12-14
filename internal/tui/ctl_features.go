@@ -107,30 +107,38 @@ func (m Model) ctlFeatures() []ctl.FeatureInfo {
 
 	out := make([]ctl.FeatureInfo, 0, len(keys))
 	for _, key := range keys {
-		f := m.state.Features[key]
-		repoName, name, _ := strings.Cut(key, "/")
-		info := ctl.FeatureInfo{Key: key, Repo: repoName, Name: name, Notes: f.Notes}
+		out = append(out, m.ctlFeature(key))
+	}
 
-		var items []activeItem
-		if it, err := m.ctlLookup(f.Manager); err == nil {
-			info.Manager = m.ctlShownKey(it)
+	return out
+}
+
+// ctlFeature describes the feature key, which must exist. A member whose
+// worktree was removed is left out, and a removed manager shows as none.
+func (m Model) ctlFeature(key string) ctl.FeatureInfo {
+	f := m.state.Features[key]
+	repoName, name, _ := strings.Cut(key, "/")
+	info := ctl.FeatureInfo{Key: key, Repo: repoName, Name: name, Notes: f.Notes}
+
+	var items []activeItem
+	if it, err := m.ctlLookup(f.Manager); err == nil {
+		info.Manager = m.ctlShownKey(it)
+		items = append(items, it)
+	}
+	for _, w := range f.Worktrees {
+		if it, err := m.ctlLookup(w); err == nil {
+			info.Worktrees = append(info.Worktrees, m.ctlShownKey(it))
 			items = append(items, it)
 		}
-		for _, w := range f.Worktrees {
-			if it, err := m.ctlLookup(w); err == nil {
-				info.Worktrees = append(info.Worktrees, m.ctlShownKey(it))
-				items = append(items, it)
-			}
-		}
-		for _, it := range items {
-			pos, ok := m.ghStackPosition(it.repo.Name, it.view.WT.Branch)
-			if ok && !slices.Contains(info.Stacks, pos.Name()) {
-				info.Stacks = append(info.Stacks, pos.Name())
-			}
-		}
-		out = append(out, info)
 	}
-	return out
+	for _, it := range items {
+		pos, ok := m.ghStackPosition(it.repo.Name, it.view.WT.Branch)
+		if ok && !slices.Contains(info.Stacks, pos.Name()) {
+			info.Stacks = append(info.Stacks, pos.Name())
+		}
+	}
+
+	return info
 }
 
 // ctlSpawnFeature checks spawn's --feature before the worktree is made, and
@@ -162,4 +170,73 @@ func (m Model) ctlFeatureKey(key string) (repoName, name string, err error) {
 		return "", "", fmt.Errorf("no repo %q (run `ym ctl list`)", repoName)
 	}
 	return repoName, name, nil
+}
+
+// ctlFeatureShow answers `ym ctl feature show`: the feature's sessions now,
+// and its open questions read from the notes off the UI loop.
+func (m Model) ctlFeatureShow(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	overview, err := m.featureOverview(p.Req.Feature)
+	if err != nil {
+		p.Fail(err)
+		return m, nil
+	}
+
+	return m, func() tea.Msg {
+		readFeatureQuestions(&overview)
+		p.Reply(ctl.Response{OK: true, Overview: &overview})
+		return nil
+	}
+}
+
+// featureOverview returns the feature's sessions without its questions: the
+// worktrees waiting for the user first, then the manager, then the members in
+// the order they joined. Removed worktrees are left out.
+func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
+	f, ok := m.state.Features[key]
+	if !ok {
+		return ctl.FeatureOverview{}, fmt.Errorf("no feature %s (run `ym ctl feature list`)", key)
+	}
+	info := m.ctlFeature(key)
+
+	var sessions []ctl.WorktreeInfo
+	for _, worktree := range append([]string{f.Manager}, f.Worktrees...) {
+		it, err := m.ctlLookup(worktree)
+		if err != nil {
+			continue
+		}
+		session := m.ctlInfo(it)
+		session.Key = m.ctlShownKey(it)
+		sessions = append(sessions, session)
+	}
+	sortWaitingFirst(sessions)
+
+	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions}, nil
+}
+
+// readFeatureQuestions fills the overview's open questions from its notes, or
+// says why there are none to read. It reads a file, so it runs off the UI loop.
+func readFeatureQuestions(overview *ctl.FeatureOverview) {
+	reading := readNotes(overview.Notes, notesReading{})
+	overview.Questions, overview.NotesProblem = reading.questions, reading.problem
+}
+
+// sortWaitingFirst moves the sessions waiting for the user to the front and
+// keeps the order within each group: [manager, a, b waiting] gives
+// [b, manager, a].
+func sortWaitingFirst(sessions []ctl.WorktreeInfo) {
+	slices.SortStableFunc(sessions, func(first, second ctl.WorktreeInfo) int {
+		return compareWaiting(first.WaitsForUser(), second.WaitsForUser())
+	})
+}
+
+// compareWaiting sorts a session waiting for the user before one that isn't.
+func compareWaiting(firstWaits, secondWaits bool) int {
+	switch {
+	case firstWaits == secondWaits:
+		return 0
+	case firstWaits:
+		return -1
+	}
+
+	return 1
 }
