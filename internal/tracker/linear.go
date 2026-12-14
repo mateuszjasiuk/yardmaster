@@ -82,7 +82,8 @@ func (l *Linear) Project(ctx context.Context, name string) (Board, error) {
 		for _, issue := range page.issues {
 			board.Issues = append(board.Issues, linearBoardIssue(issue))
 		}
-		if !page.more {
+		// Without a cursor the next request would read the first page again.
+		if !page.more || page.cursor == "" {
 			break
 		}
 		after = page.cursor

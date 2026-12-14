@@ -157,7 +157,9 @@ func (m Model) timelineColourNote(key string) string {
 func (m Model) handleTimelineKey(pressed string) (tea.Model, tea.Cmd) {
 	switch pressed {
 	case "up", "k":
-		m.overviewTimelineScroll = max(0, m.overviewTimelineScroll-1)
+		// The screen may have grown since the last scroll down.
+		scroll := min(m.overviewTimelineScroll, m.overviewMaxScroll(overviewTimeline))
+		m.overviewTimelineScroll = max(0, scroll-1)
 	case "down", "j":
 		m.overviewTimelineScroll = min(m.overviewTimelineScroll+1, m.overviewMaxScroll(overviewTimeline))
 	}

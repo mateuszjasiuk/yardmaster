@@ -217,7 +217,9 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleQuestionsKey(pressed string) (tea.Model, tea.Cmd) {
 	switch pressed {
 	case "up", "k":
-		m.overviewQuestionsScroll = max(0, m.overviewQuestionsScroll-1)
+		// The screen may have grown since the last scroll down.
+		scroll := min(m.overviewQuestionsScroll, m.overviewMaxScroll(overviewQuestions))
+		m.overviewQuestionsScroll = max(0, scroll-1)
 	case "down", "j":
 		m.overviewQuestionsScroll = min(m.overviewQuestionsScroll+1, m.overviewMaxScroll(overviewQuestions))
 	}
@@ -492,18 +494,27 @@ func overviewQuestionLines(reading notesReading, read bool, w int) []string {
 
 	var lines []string
 	for _, question := range reading.questions {
-		number := fmt.Sprintf("%5d ", question.Line)
-		textW := max(10, w-len(number)-1)
-		wrapped := strings.Split(ansi.Wordwrap(question.Text, textW, ""), "\n")
-		for i, part := range wrapped {
-			// A word longer than the line still has to fit.
-			part = truncateTo(part, textW)
-			prefix := dimStyle.Render(number)
-			if i > 0 {
-				prefix = strings.Repeat(" ", len(number))
-			}
-			lines = append(lines, prefix+nameStyle.Render(part))
+		lines = append(lines, wrapQuestion(question, w)...)
+	}
+
+	return lines
+}
+
+// wrapQuestion is one open question in lines of w at most: the line it starts
+// on in decisions.md, then its text, and the next lines under the text. A word
+// longer than a line is broken, so a long link keeps its end.
+func wrapQuestion(question questions.Question, w int) []string {
+	number := fmt.Sprintf("%5d ", question.Line)
+	textW := max(10, w-len(number)-1)
+	wrapped := strings.Split(ansi.Wrap(question.Text, textW, ""), "\n")
+
+	lines := make([]string, 0, len(wrapped))
+	for i, part := range wrapped {
+		prefix := dimStyle.Render(number)
+		if i > 0 {
+			prefix = strings.Repeat(" ", len(number))
 		}
+		lines = append(lines, prefix+nameStyle.Render(part))
 	}
 
 	return lines

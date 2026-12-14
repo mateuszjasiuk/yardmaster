@@ -136,6 +136,12 @@ func TestOverviewWrapsLongQuestions(t *testing.T) {
 	if !strings.HasPrefix(ansi.Strip(lines[1]), "      word") {
 		t.Errorf("the next lines should start under the text: %q", ansi.Strip(lines[1]))
 	}
+
+	link := "https://example.com/" + strings.Repeat("a", 80) + "/end"
+	wrapped := ansi.Strip(strings.Join(wrapQuestion(questions.Question{Line: 9, Text: link}, 60), ""))
+	if !strings.Contains(wrapped, "/end") {
+		t.Errorf("a link longer than the line should be broken, not cut: %q", wrapped)
+	}
 }
 
 func TestOverviewOutsideAFeatureListsTheFeatures(t *testing.T) {

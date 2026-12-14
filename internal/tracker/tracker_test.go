@@ -96,6 +96,24 @@ func TestLinearProjectReadsEveryPageOfIssues(t *testing.T) {
 	}
 }
 
+func TestLinearProjectStopsWithoutACursor(t *testing.T) {
+	noCursor := `{"data":{"project":{"issues":{"pageInfo":{"hasNextPage":true,"endCursor":""},"nodes":[
+ {"identifier":"SCH-1","title":"a","url":"u","state":{"name":"Todo","type":"unstarted"},"attachments":{"nodes":[]}}]}}}}`
+	linear := &Linear{KeyCommand: "echo secret-key"}
+	linear.post = func(_ context.Context, _ string, body []byte) (*http.Response, error) {
+		answer := linearProjectFixture
+		if strings.Contains(string(body), "pageInfo") {
+			answer = noCursor
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+	}
+
+	board, err := linear.Project(context.Background(), "TOIL")
+	if err != nil || len(board.Issues) != 1 {
+		t.Fatalf("issues = %d, err = %v; want the one page once", len(board.Issues), err)
+	}
+}
+
 func TestDecodeLinearProjectRefusesUnclearNames(t *testing.T) {
 	none := `{"data":{"projects":{"nodes":[]}}}`
 	two := `{"data":{"projects":{"nodes":[{"name":"TOIL","url":"https://a"},{"name":"toil","url":"https://b"}]}}}`
