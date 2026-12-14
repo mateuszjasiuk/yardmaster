@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseCtlArgs(t *testing.T) {
+	t.Setenv("YM_AGENT", "")
 	cases := []struct {
 		args    []string
 		want    ctl.Request
@@ -91,6 +92,7 @@ func TestParseCtlArgsStage(t *testing.T) {
 		{args: []string{"describe", "Overtime", "report"}, want: ctl.Request{Op: ctl.OpDescribe, AgentToken: "tok", Text: "Overtime report"}},
 		{args: []string{"describe", "--clear", "--worktree", "r/a"}, want: ctl.Request{Op: ctl.OpDescribe, Worktree: "r/a", Clear: true}},
 		{args: []string{"describe"}, wantErr: true},
+		{args: []string{"remove", "r/b"}, want: ctl.Request{Op: ctl.OpRemove, Worktree: "r/b", AgentToken: "tok"}},
 	}
 	for _, tc := range cases {
 		got, _, err := parseCtlArgs(tc.args)

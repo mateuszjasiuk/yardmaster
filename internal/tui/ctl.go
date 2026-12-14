@@ -1025,57 +1025,6 @@ func (m Model) ctlReopen(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmd, m.loadCmd(), m.flashCmd("ym ctl reopened "+key))
 }
 
-// ctlRemove never deletes on its own: it parks the request and raises ym's
-// usual remove-confirm panel in the deck, now or when the user next returns
-// there. The reply says so, and the caller sees the result in a later list.
-func (m Model) ctlRemove(p *ctl.Pending) (tea.Model, tea.Cmd) {
-	it, err := m.ctlLookup(p.Req.Worktree)
-	if err != nil {
-		p.Fail(err)
-		return m, nil
-	}
-	if it.view.WT.IsMain {
-		p.Fail(fmt.Errorf("%s is the repo's main checkout and can't be removed", p.Req.Worktree))
-		return m, nil
-	}
-	stillCreating := m.isCreating(it.repo.Name, it.view.WT.Branch)
-	if stillCreating {
-		p.Fail(fmt.Errorf("%s is still being created", p.Req.Worktree))
-		return m, nil
-	}
-	if m.ctlRemoveKey != "" && m.ctlRemoveKey != p.Req.Worktree {
-		p.Fail(fmt.Errorf("the user is still being asked about removing %s", m.ctlRemoveKey))
-		return m, nil
-	}
-	key := wsKey(it.repo.Name, it.view.WT.Name)
-	m.ctlRemoveKey = key
-	p.Reply(ctl.Response{OK: true, Message: "asked the user to confirm removing " + key + " in the deck; check `ym ctl list` later to see whether it is gone"})
-	if m.screen == screenPicker && m.mode == modeNormal && !m.overlayOpen() {
-		return m.showCtlRemove(), nil
-	}
-	return m, m.flashCmd("ym ctl asks to remove " + key + " — confirm in the deck")
-}
-
-// showCtlRemove opens the remove-confirm panel for the parked request. It is
-// called whenever the deck becomes idle again.
-func (m Model) showCtlRemove() Model {
-	key := m.ctlRemoveKey
-	if key == "" || m.screen != screenPicker || m.mode != modeNormal || m.overlayOpen() {
-		return m
-	}
-	m.ctlRemoveKey = ""
-	if !m.selectActiveByKey(key) {
-		return m
-	}
-	it, ok := m.selectedActive()
-	if !ok {
-		return m
-	}
-	m = m.beginRemove(it)
-	m.confirm.context = append(m.confirm.context, "requested through ym ctl")
-	return m
-}
-
 // openWorkspaceBackground opens workspace key from its saved pool without
 // making it current. An empty pool gets one fresh default agent.
 func (m Model) openWorkspaceBackground(key, dir string, recordOpened bool) (Model, tea.Cmd, error) {

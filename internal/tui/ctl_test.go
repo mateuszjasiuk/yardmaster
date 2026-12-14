@@ -149,58 +149,6 @@ func TestCtlStopNeedsOpenWorkspace(t *testing.T) {
 	}
 }
 
-func TestCtlRemoveParksUntilDeckIdle(t *testing.T) {
-	m := ctlModel(t)
-	m.screen = screenAgent // the user is inside a session
-	p, ch := pending(ctl.Request{Op: ctl.OpRemove, Worktree: "r/b"})
-	mm, _ := m.handleCtl(p)
-	m = mm.(Model)
-	if resp := <-ch; !resp.OK || !strings.Contains(resp.Message, "confirm") {
-		t.Fatalf("resp %+v", resp)
-	}
-	if m.ctlRemoveKey != "r/b" || m.mode != modeNormal {
-		t.Fatalf("expected a parked request, got key %q mode %v", m.ctlRemoveKey, m.mode)
-	}
-
-	// Back on the deck, the confirm panel opens for that worktree.
-	mm, _ = m.returnToDeck()
-	m = mm.(Model)
-	if m.mode != modeConfirmRemove || m.ctlRemoveKey != "" {
-		t.Fatalf("mode %v, parked %q", m.mode, m.ctlRemoveKey)
-	}
-	if it, ok := m.selectedActive(); !ok || it.view.WT.Name != "b" {
-		t.Fatalf("confirm targets %+v", it)
-	}
-	if !strings.Contains(strings.Join(m.confirm.context, "\n"), "requested through ym ctl") {
-		t.Fatalf("context %v", m.confirm.context)
-	}
-}
-
-func TestCtlRemoveRefusesWhileCreating(t *testing.T) {
-	m := ctlModel(t)
-	m.beginCreating("r", "a", "a")
-	p, ch := pending(ctl.Request{Op: ctl.OpRemove, Worktree: "r/a"})
-	mm, _ := m.handleCtl(p)
-	m = mm.(Model)
-	if resp := <-ch; resp.OK || resp.Error != "r/a is still being created" {
-		t.Fatalf("resp %+v", resp)
-	}
-	if m.mode == modeConfirmRemove || m.ctlRemoveKey != "" {
-		t.Fatalf("a refused remove must not ask the user: mode %v, parked %q", m.mode, m.ctlRemoveKey)
-	}
-}
-
-func TestCtlRemoveShowsAtOnceOnIdleDeck(t *testing.T) {
-	m := ctlModel(t)
-	p, ch := pending(ctl.Request{Op: ctl.OpRemove, Worktree: "r/a"})
-	mm, _ := m.handleCtl(p)
-	m = mm.(Model)
-	<-ch
-	if m.mode != modeConfirmRemove {
-		t.Fatalf("mode %v", m.mode)
-	}
-}
-
 func TestQueueStateRoundTrip(t *testing.T) {
 	m := ctlModel(t)
 	m.state.Enqueue("r/a", "one")
@@ -577,7 +525,7 @@ func TestCtlRefusesSpawnAndRemoveOfMain(t *testing.T) {
 	if resp := <-ch; resp.OK || !strings.Contains(resp.Error, "can't be removed") {
 		t.Fatalf("remove: %+v", resp)
 	}
-	if mm.(Model).ctlRemoveKey != "" {
+	if len(mm.(Model).ctlRemoves) != 0 {
 		t.Fatal("a refused remove must not wait for the user")
 	}
 }

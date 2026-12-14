@@ -2945,26 +2945,28 @@ func branchExists(t *testing.T, repoDir, branch string) bool {
 	return strings.Contains(string(out), branch)
 }
 
-// actionDoneFromBatch runs cmd — which may be a single command or a tea.Batch —
-// and returns the actionDoneMsg it produces. It stops at the first actionDoneMsg
-// so it never executes a batched flash-expiry tick (which would sleep).
-func actionDoneFromBatch(t *testing.T, cmd tea.Cmd) actionDoneMsg {
+// msgFromBatch runs cmd — which may be a single command or a tea.Batch — and
+// returns the first message of type T it produces. It stops there, so it never
+// executes a batched flash-expiry tick (which would sleep).
+func msgFromBatch[T tea.Msg](t *testing.T, cmd tea.Cmd) T {
 	t.Helper()
-	switch msg := cmd().(type) {
-	case actionDoneMsg:
-		return msg
-	case tea.BatchMsg:
-		for _, c := range msg {
+	msg := cmd()
+	if done, ok := msg.(T); ok {
+		return done
+	}
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
 			if c == nil {
 				continue
 			}
-			if done, ok := c().(actionDoneMsg); ok {
+			if done, ok := c().(T); ok {
 				return done
 			}
 		}
 	}
-	t.Fatal("command did not yield an actionDoneMsg")
-	return actionDoneMsg{}
+	var zero T
+	t.Fatalf("command did not yield a %T", zero)
+	return zero
 }
 
 func TestRemoveConfirmYDeletesBranch(t *testing.T) {
@@ -2977,7 +2979,7 @@ func TestRemoveConfirmYDeletesBranch(t *testing.T) {
 		t.Fatal("'y' should schedule a removal command")
 	}
 	// The removal is batched with the "removing…" flash-expiry tick; unwrap it.
-	msg := actionDoneFromBatch(t, cmd)
+	msg := msgFromBatch[removeDoneMsg](t, cmd)
 	if msg.err != nil {
 		t.Fatalf("remove failed: %v", msg.err)
 	}
@@ -3023,7 +3025,7 @@ func TestArchiveConfirmRemovesWorktreeAndBranch(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("archive confirmation should schedule removal")
 	}
-	if msg := actionDoneFromBatch(t, cmd); msg.err != nil {
+	if msg := msgFromBatch[actionDoneMsg](t, cmd); msg.err != nil {
 		t.Fatal(msg.err)
 	}
 	if branchExists(t, repoDir, branch) {
@@ -3056,7 +3058,7 @@ func TestArchiveWarnsAndAbortsWhenWorktreeChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, cmd := m.handleConfirmArchiveKey(tea.KeyPressMsg{Code: 'y', Text: "y"})
-	msg := actionDoneFromBatch(t, cmd)
+	msg := msgFromBatch[actionDoneMsg](t, cmd)
 	if msg.err == nil || !strings.Contains(msg.err.Error(), "worktree changed") {
 		t.Fatalf("archive error = %v", msg.err)
 	}
@@ -3074,7 +3076,7 @@ func TestRemoveConfirmBKeepsBranch(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("'b' should schedule a removal command")
 	}
-	msg := actionDoneFromBatch(t, cmd)
+	msg := msgFromBatch[removeDoneMsg](t, cmd)
 	if msg.err != nil {
 		t.Fatalf("remove failed: %v", msg.err)
 	}
@@ -3101,7 +3103,7 @@ func TestRemoveConfirmEnterKeepsBranch(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("enter on the default row should schedule a removal command")
 	}
-	if msg := actionDoneFromBatch(t, cmd); msg.err != nil {
+	if msg := msgFromBatch[removeDoneMsg](t, cmd); msg.err != nil {
 		t.Fatalf("remove failed: %v", msg.err)
 	}
 	if !branchExists(t, repoDir, branch) {
@@ -3126,7 +3128,7 @@ func TestRemoveConfirmArrowToDangerDeletesBranch(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("enter on the danger row should schedule a removal command")
 	}
-	if msg := actionDoneFromBatch(t, cmd); msg.err != nil {
+	if msg := msgFromBatch[removeDoneMsg](t, cmd); msg.err != nil {
 		t.Fatalf("remove failed: %v", msg.err)
 	}
 	if branchExists(t, repoDir, branch) {
@@ -3750,8 +3752,8 @@ func TestDiffFromRemovePrompt(t *testing.T) {
 	m := sampleModel()
 	m.focus = focusActive
 	m.activeCursor = 0
-	m.mode = modeConfirmRemove
-	m.status = "remove worktree …"
+	it, _ := m.selectedActive()
+	m = m.beginRemove(it)
 	mm, cmd := m.handleConfirmKey(diffKey('v'))
 	m = mm.(Model)
 	if m.mode != modeNormal {
