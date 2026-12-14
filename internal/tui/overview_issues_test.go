@@ -186,3 +186,17 @@ func TestTheCursorPassesAPRUnderTwoIssues(t *testing.T) {
 		t.Fatalf("j twice from SCH-2 should pass its #11 and reach the other PRs, got %q", got)
 	}
 }
+
+func TestMarkingAnUnfetchedPRSaysItWasntFetched(t *testing.T) {
+	m := issuesModel(t)
+	delete(m.featureBoards["r/f"].prs, 11)
+	m.overviewIssueSelected = "pr:SCH-1:11"
+
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	if _, marked := mm.(Model).state.PRReadOf("r", 11); marked {
+		t.Fatal("a PR whose head isn't known can't be marked")
+	}
+	if row := otherRepoPRLine("SCH-2", tracker.PRRef{Repo: "o/web", Number: 12}); row.key != "pr:SCH-2:o/web#12" || row.pr != 0 {
+		t.Fatalf("another repo's PR row = %+v; want a key per issue and no PR number to mark", row)
+	}
+}

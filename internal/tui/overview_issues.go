@@ -154,7 +154,7 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 			rows = append(rows, issueLine(issue, prs, idWidth, w))
 			for _, ref := range issue.PRs {
 				if issues.InOtherRepo(ref) {
-					rows = append(rows, otherRepoPRLine(ref))
+					rows = append(rows, otherRepoPRLine(issue.ID, ref))
 					continue
 				}
 				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], "", w))
@@ -243,7 +243,7 @@ func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, title st
 	label := fmt.Sprintf("    #%d", number)
 	pr, fetched := prs[number]
 	if !fetched {
-		return issueRow{key: key, text: dimStyle.Render(label)}
+		return issueRow{key: key, text: dimStyle.Render(label), pr: number}
 	}
 
 	summary := pr.Summary() + " · " + read
@@ -256,13 +256,15 @@ func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, title st
 	return issueRow{key: key, text: text, url: pr.URL, branches: []string{pr.Branch}, pr: number}
 }
 
-// otherRepoPRLine is a PR in a repo other than the feature's: ym doesn't
-// fetch it, so it shows the number and the repo only.
-func otherRepoPRLine(ref tracker.PRRef) issueRow {
+// otherRepoPRLine is a PR in a repo other than the feature's, under issue
+// issueID: ym doesn't fetch it, so it shows the number and the repo only.
+func otherRepoPRLine(issueID string, ref tracker.PRRef) issueRow {
 	label := fmt.Sprintf("    #%d", ref.Number)
 	url := fmt.Sprintf("https://github.com/%s/pull/%d", ref.Repo, ref.Number)
 
-	return issueRow{key: fmt.Sprintf("pr:%s#%d", ref.Repo, ref.Number), text: dimStyle.Render(label + "  in " + ref.Repo), url: url}
+	key := fmt.Sprintf("pr:%s:%s#%d", issueID, ref.Repo, ref.Number)
+
+	return issueRow{key: key, text: dimStyle.Render(label + "  in " + ref.Repo), url: url}
 }
 
 // kindStyle colours an issue's status: green done, purple in review, blue in
