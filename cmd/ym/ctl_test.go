@@ -4,8 +4,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 )
 
@@ -255,6 +257,7 @@ func TestFormatOverview(t *testing.T) {
 		"sessions (1 waiting for you):\n" +
 		"  ! r/a  open  Claude:Ditto [ready]\n" +
 		"    r/lead  open  Claude:Ekans=busy\n" +
+		"issues: no tracker (feature set --linear-project or --github-issue) and no PRs\n" +
 		"open questions (1, in decisions.md):\n" +
 		"  12: R14: ask Tali\n"
 	if got != want {
@@ -287,5 +290,33 @@ func TestFormatWorktreeShowsThePR(t *testing.T) {
 
 	if got := formatWorktree(ctl.WorktreeInfo{Key: "r/a"}); strings.Contains(got, "pr=") {
 		t.Errorf("no PR should print no pr= field: %q", got)
+	}
+}
+
+func TestFormatIssues(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	issues := ctl.FeatureIssues{
+		Tracker:  `Linear "TOIL"`,
+		IssuesAt: now.Add(-3 * time.Minute),
+		PRsAt:    now.Add(-10 * time.Second),
+		Groups: []tracker.Group{{Milestone: "V1", Issues: []tracker.Issue{
+			{ID: "SCH-1106", Status: "In Review", Title: "api TOIL module", PRs: []tracker.PRRef{{Repo: "o/r", Number: 3083}, {Repo: "x/y", Number: 5}}},
+		}}},
+		PRs:        []tracker.PR{{Number: 3083, State: "OPEN", Draft: true, Additions: 410, Deletions: 22}, {Number: 3090, State: "OPEN", Title: "side fix"}},
+		OtherPRs:   []int{3090},
+		PRsProblem: "offline: no network",
+	}
+
+	want := `issues (Linear "TOIL"; issues fetched 3 min ago, PRs just now):
+  failed: offline: no network
+  V1
+    SCH-1106  In Review  api TOIL module
+      #3083  draft · +410/−22
+      #5 (not fetched)
+  other PRs (the feature's branches, on no issue)
+    #3090  open · +0/−0  side fix
+`
+	if got := formatIssues(issues, now); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

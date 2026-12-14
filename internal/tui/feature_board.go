@@ -77,9 +77,6 @@ func (m *Model) featureFetchCmd(opening, force bool) tea.Cmd {
 	if key == "" {
 		return nil
 	}
-	if m.featureBoards == nil {
-		m.featureBoards = map[string]featureBoard{}
-	}
 	entry := m.featureBoards[key]
 	if entry.loading || entry.stopped && !force {
 		return nil
@@ -91,20 +88,37 @@ func (m *Model) featureFetchCmd(opening, force bool) tea.Cmd {
 	if !prsDue {
 		return nil
 	}
-	fetch, err := m.featureFetchFor(key, issuesDue)
+	fetch, err := m.startFeatureFetch(key, issuesDue)
 	if err != nil {
-		entry.issuesErr, entry.issuesTried = err.Error(), now
-		m.featureBoards[key] = entry
 		return nil
 	}
 
+	return func() tea.Msg { return runFeatureFetch(context.Background(), fetch) }
+}
+
+// startFeatureFetch marks a fetch of feature key as running and returns what
+// it needs. When it can't start (no repo, no key_command), the reason is kept
+// as the issues' failure and also returned.
+func (m *Model) startFeatureFetch(key string, withIssues bool) (featureFetch, error) {
+	if m.featureBoards == nil {
+		m.featureBoards = map[string]featureBoard{}
+	}
+	entry := m.featureBoards[key]
+	now := time.Now()
+	fetch, err := m.featureFetchFor(key, withIssues)
+	if err != nil {
+		entry.issuesErr, entry.issuesTried = err.Error(), now
+		m.featureBoards[key] = entry
+		return featureFetch{}, err
+	}
+
 	entry.loading, entry.stopped, entry.prsTried = true, false, now
-	if issuesDue {
+	if withIssues {
 		entry.issuesTried = now
 	}
 	m.featureBoards[key] = entry
 
-	return func() tea.Msg { return runFeatureFetch(context.Background(), fetch) }
+	return fetch, nil
 }
 
 // due reports whether a fetch last tried at tried is due: never tried, older
@@ -222,16 +236,21 @@ func fetchIssues(ctx context.Context, fetch featureFetch) (tracker.Board, error)
 	return tracker.Board{}, nil
 }
 
-// handleFeatureFetched keeps a fetch's answer. A failure keeps the last good
-// data and says why next to it; a refused Linear key stops the fetches.
+// handleFeatureFetched keeps a fetch's answer.
 func (m Model) handleFeatureFetched(msg featureFetchedMsg) (tea.Model, tea.Cmd) {
 	if m.featureBoards == nil {
 		m.featureBoards = map[string]featureBoard{}
 	}
-	entry := m.featureBoards[msg.feature]
-	entry.loading = false
-	now := time.Now()
+	m.featureBoards[msg.feature] = m.featureBoards[msg.feature].with(msg, time.Now())
 
+	return m, nil
+}
+
+// with is the entry after a fetch's answer arrived at now. A failure keeps the
+// last good data and says why next to it; a refused Linear key stops the
+// fetches.
+func (entry featureBoard) with(msg featureFetchedMsg, now time.Time) featureBoard {
+	entry.loading = false
 	switch {
 	case msg.issues != nil:
 		entry.board, entry.issuesAt, entry.issuesErr = *msg.issues, now, ""
@@ -244,7 +263,6 @@ func (m Model) handleFeatureFetched(msg featureFetchedMsg) (tea.Model, tea.Cmd) 
 	} else {
 		entry.prs, entry.prsAt, entry.prsErr = msg.prs, now, ""
 	}
-	m.featureBoards[msg.feature] = entry
 
-	return m, nil
+	return entry
 }

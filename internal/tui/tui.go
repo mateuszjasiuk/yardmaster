@@ -601,8 +601,12 @@ type Model struct {
 	overviewSelected string
 	// featureBoards are the last fetched issues and PRs per feature key, and
 	// linearClients the Linear client per repo, which holds its key in memory.
-	featureBoards map[string]featureBoard
-	linearClients map[string]*tracker.Linear
+	// overviewView is the view of a feature on the overview (Sessions,
+	// Issues), and overviewIssueSelected the selected row's key in Issues.
+	overviewView          int
+	overviewIssueSelected string
+	featureBoards         map[string]featureBoard
+	linearClients         map[string]*tracker.Linear
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist

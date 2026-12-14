@@ -1,0 +1,355 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
+)
+
+// The overview's views of a feature, switched with tab.
+const (
+	overviewSessions = iota
+	overviewIssues
+	overviewViewCount
+)
+
+// overviewViewNames are the views' names in the tab line, by view.
+var overviewViewNames = []string{"Sessions", "Issues"}
+
+// issueRow is one line of the Issues view. A row with a key can be selected:
+// an issue ("issue:SCH-1106") or a PR ("pr:3083"). url is what o opens, and
+// branches are where enter looks for a session.
+type issueRow struct {
+	key      string
+	text     string
+	url      string
+	branches []string
+}
+
+// featureIssues is the shown feature's issues and PRs as `feature show`
+// reports them, from the last fetch. It never fetches.
+func (m Model) featureIssues(key string) ctl.FeatureIssues {
+	return issuesReport(trackerName(m.state.Features[key]), m.featureBoards[key])
+}
+
+// trackerName is `Linear "TOIL"`, "GitHub #12", or "" without a tracker.
+func trackerName(f *state.Feature) string {
+	switch {
+	case f.LinearProject != "":
+		return "Linear " + strconv.Quote(f.LinearProject)
+	case f.GitHubIssue != 0:
+		return "GitHub #" + strconv.Itoa(f.GitHubIssue)
+	}
+
+	return ""
+}
+
+// issuesReport is one fetch entry as `feature show` reports it.
+func issuesReport(trackerName string, entry featureBoard) ctl.FeatureIssues {
+	out := ctl.FeatureIssues{
+		Tracker:       trackerName,
+		Groups:        entry.board.Groups(),
+		IssuesAt:      entry.issuesAt,
+		PRsAt:         entry.prsAt,
+		IssuesProblem: entry.issuesErr,
+		PRsProblem:    entry.prsErr,
+		Loading:       entry.loading,
+	}
+
+	numbers := make([]int, 0, len(entry.prs))
+	for number := range entry.prs {
+		numbers = append(numbers, number)
+	}
+	slices.Sort(numbers)
+	for _, number := range numbers {
+		out.PRs = append(out.PRs, entry.prs[number])
+	}
+	linked := linkedPRs(entry.board)
+	for _, pr := range out.PRs {
+		if !slices.Contains(linked, pr.Number) {
+			out.OtherPRs = append(out.OtherPRs, pr.Number)
+		}
+	}
+
+	return out
+}
+
+// linkedPRs are the numbers of every PR an issue links to, in any repo.
+func linkedPRs(board tracker.Board) []int {
+	var numbers []int
+	for _, issue := range board.Issues {
+		for _, pr := range issue.PRs {
+			numbers = append(numbers, pr.Number)
+		}
+	}
+
+	return numbers
+}
+
+// overviewIssueRows are the Issues view's lines for feature key in w columns:
+// a status line, then per milestone its issues, each followed by its PRs, then
+// the feature's other PRs.
+func (m Model) overviewIssueRows(key string, w int) []issueRow {
+	issues := m.featureIssues(key)
+	prs := map[int]tracker.PR{}
+	for _, pr := range issues.PRs {
+		prs[pr.Number] = pr
+	}
+	rows := m.issuesStatusRows(key, issues, w)
+
+	idWidth := 0
+	for _, group := range issues.Groups {
+		for _, issue := range group.Issues {
+			idWidth = max(idWidth, len(issue.ID))
+		}
+	}
+	for _, group := range issues.Groups {
+		rows = append(rows, issueRow{}, issueRow{text: "  " + milestoneHeader(group)})
+		for _, issue := range group.Issues {
+			rows = append(rows, issueLine(issue, prs, idWidth, w))
+			for _, ref := range issue.PRs {
+				rows = append(rows, prLine(ref.Number, prs, "", w))
+			}
+		}
+	}
+	if len(issues.OtherPRs) > 0 {
+		rows = append(rows, issueRow{}, issueRow{text: "  " + headerStyle.Render("Other PRs") + countStyle.Render(" · the feature's branches, on no issue")})
+		for _, number := range issues.OtherPRs {
+			rows = append(rows, prLine(number, prs, prs[number].Title, w))
+		}
+	}
+
+	return rows
+}
+
+// issuesStatusRows say where the issues come from, how old the data is, and
+// what failed. Without a tracker they say how to set one.
+func (m Model) issuesStatusRows(key string, issues ctl.FeatureIssues, w int) []issueRow {
+	now := time.Now()
+	var parts []string
+	if issues.Tracker != "" {
+		parts = append(parts, issues.Tracker, "issues "+ctl.Ago(issues.IssuesAt, now))
+	}
+	parts = append(parts, "PRs "+ctl.Ago(issues.PRsAt, now))
+	if issues.Loading {
+		parts = append(parts, "fetching…")
+	}
+	rows := []issueRow{{text: "  " + countStyle.Render(truncateTo(strings.Join(parts, " · "), w-2))}}
+
+	if issues.Tracker == "" {
+		hint := fmt.Sprintf("No tracker: ym ctl feature set %s --linear-project <name>, or --github-issue <number>", key)
+		rows = append(rows, issueRow{text: "  " + dimStyle.Render(truncateTo(hint, w-2))})
+	}
+	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem} {
+		if problem != "" {
+			rows = append(rows, issueRow{text: "  " + errStyle.Render(truncateTo(problem, w-2))})
+		}
+	}
+
+	return rows
+}
+
+// milestoneHeader is "V1 · 5 of 12 done", or "No milestone".
+func milestoneHeader(group tracker.Group) string {
+	name := group.Milestone
+	if name == "" {
+		name = "No milestone"
+	}
+	done := 0
+	for _, issue := range group.Issues {
+		if issue.Kind == tracker.KindDone {
+			done++
+		}
+	}
+
+	return headerStyle.Render(name) + countStyle.Render(fmt.Sprintf(" · %d of %d done", done, len(group.Issues)))
+}
+
+// The Issues view's status column width.
+const issueStatusW = 12
+
+// issueLine is "SCH-1106  In Review    api TOIL module", the status coloured
+// by its kind.
+func issueLine(issue tracker.Issue, prs map[int]tracker.PR, idWidth, w int) issueRow {
+	status := truncateTo(issue.Status, issueStatusW)
+	titleRoom := max(0, w-3-idWidth-2-issueStatusW-1)
+	title := nameStyle.Render(truncateTo(issue.Title, titleRoom))
+	if issue.Kind == tracker.KindCanceled {
+		title = dimStyle.Render(truncateTo(issue.Title, titleRoom))
+	}
+	text := padLine(nameStyle.Render(issue.ID), idWidth) + "  " +
+		padLine(kindStyle(issue.Kind).Render(status), issueStatusW) + " " + title
+
+	var branches []string
+	for _, ref := range issue.PRs {
+		if pr, ok := prs[ref.Number]; ok {
+			branches = append(branches, pr.Branch)
+		}
+	}
+
+	return issueRow{key: "issue:" + issue.ID, text: text, url: issue.URL, branches: branches}
+}
+
+// prLine is one PR under its issue: "#3083  draft · +410/−22 · 2/5 files
+// viewed", and title after it for the other PRs. A PR not fetched (another
+// repo, or not yet) shows its number only.
+func prLine(number int, prs map[int]tracker.PR, title string, w int) issueRow {
+	label := fmt.Sprintf("    #%d", number)
+	pr, fetched := prs[number]
+	if !fetched {
+		return issueRow{key: "pr:" + strconv.Itoa(number), text: dimStyle.Render(label)}
+	}
+
+	summary := pr.Summary()
+	text := prStateStyle(pr).Render(label) + "  " + countStyle.Render(summary)
+	if title != "" {
+		room := max(0, w-3-lipgloss.Width(label)-2-lipgloss.Width(summary)-2)
+		text += "  " + nameStyle.Render(truncateTo(title, room))
+	}
+
+	return issueRow{key: "pr:" + strconv.Itoa(number), text: text, url: pr.URL, branches: []string{pr.Branch}}
+}
+
+// kindStyle colours an issue's status: green done, purple in review, blue in
+// progress, plain todo, faint canceled.
+func kindStyle(kind tracker.Kind) lipgloss.Style {
+	switch kind {
+	case tracker.KindDone:
+		return liveStyle
+	case tracker.KindReview:
+		return identityStyle
+	case tracker.KindProgress:
+		return accentStyle
+	case tracker.KindCanceled:
+		return boldFaint
+	}
+
+	return nameStyle
+}
+
+// prStateStyle colours a PR's number: purple merged, dim draft or closed,
+// green open.
+func prStateStyle(pr tracker.PR) lipgloss.Style {
+	switch pr.StateWord() {
+	case "merged":
+		return mergedStyle
+	case "open":
+		return liveStyle
+	}
+
+	return dimStyle
+}
+
+// overviewIssuesLines draws the Issues view in w×h: the rows scrolled so the
+// selected one is on screen, and the keys at the bottom.
+func (m Model) overviewIssuesLines(key string, w, h int) []string {
+	rows := m.overviewIssueRows(key, w)
+	selected := selectedIssueRow(rows, m.overviewIssueSelected)
+
+	hint := "↑↓ move · enter open the session · o open in the browser · r fetch now · tab view"
+	footer := []string{"", "  " + helpStyle.Render(truncateTo(hint, w-2))}
+	room := max(1, h-len(footer))
+	start := 0
+	if selected >= room {
+		start = selected - room + 1
+	}
+
+	var lines []string
+	for i := start; i < len(rows) && len(lines) < room; i++ {
+		row := rows[i]
+		if row.key == "" {
+			lines = append(lines, row.text)
+			continue
+		}
+		lines = append(lines, overviewSelectable(i == selected, row.text))
+	}
+	for len(lines) < room {
+		lines = append(lines, "")
+	}
+
+	return append(lines, footer...)
+}
+
+// selectedIssueRow is the index of the row whose key is selected, else the
+// first selectable row, else -1.
+func selectedIssueRow(rows []issueRow, selected string) int {
+	first := -1
+	for i, row := range rows {
+		if row.key == "" {
+			continue
+		}
+		if row.key == selected {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+
+	return first
+}
+
+// handleIssuesKey moves over the Issues view's selectable rows, opens the
+// selected one in the browser (o), or goes to the session on its branch
+// (enter).
+func (m Model) handleIssuesKey(feature, pressed string) (tea.Model, tea.Cmd) {
+	// The width changes only the rows' text, not their keys or links.
+	rows := m.overviewIssueRows(feature, 200)
+	selected := selectedIssueRow(rows, m.overviewIssueSelected)
+	if selected < 0 {
+		return m, nil
+	}
+
+	switch pressed {
+	case "up", "k":
+		m.overviewIssueSelected = rows[nextIssueRow(rows, selected, -1)].key
+	case "down", "j":
+		m.overviewIssueSelected = rows[nextIssueRow(rows, selected, +1)].key
+	case "o":
+		if rows[selected].url == "" {
+			return m, m.flashCmd("nothing to open: the PR wasn't fetched")
+		}
+		return m, openURLCmd(rows[selected].url)
+	case "enter":
+		return m.openIssueSession(feature, rows[selected])
+	}
+
+	return m, nil
+}
+
+// nextIssueRow is the next selectable row from index in direction step, or
+// index itself at the end.
+func nextIssueRow(rows []issueRow, index, step int) int {
+	for i := index + step; i >= 0 && i < len(rows); i += step {
+		if rows[i].key != "" {
+			return i
+		}
+	}
+
+	return index
+}
+
+// openIssueSession goes to the feature's session whose branch is one of the
+// row's PR branches.
+func (m Model) openIssueSession(key string, row issueRow) (tea.Model, tea.Cmd) {
+	overview, err := m.featureOverview(key)
+	if err != nil {
+		return m, m.flashCmd(err.Error())
+	}
+	for _, session := range overview.Sessions {
+		if session.Branch != "" && slices.Contains(row.branches, session.Branch) {
+			return m.openOverviewRow(overviewRow{key: m.ctlKey(session.Key)})
+		}
+	}
+
+	return m, m.flashCmd("no session of this feature works on that branch")
+}

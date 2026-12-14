@@ -5,11 +5,14 @@
 package ctl
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 // Op names a request. Each maps to one `ym ctl` subcommand.
@@ -110,6 +113,24 @@ type FeatureOverview struct {
 	// error reading it. Empty with no questions means nothing is open.
 	Questions    []questions.Question `json:"questions,omitempty"`
 	NotesProblem string               `json:"notes_problem,omitempty"`
+	// Issues are the feature's tracked issues and PRs from ym's last fetch.
+	Issues FeatureIssues `json:"issues"`
+}
+
+// FeatureIssues is what ym last fetched for a feature: its issues by milestone
+// and its PRs. Tracker is `Linear "TOIL"` or "GitHub #12", "" without one.
+// OtherPRs are the PRs of the feature's branches that no issue links to.
+// The problems say why a fetch failed; the data is then the last good one.
+type FeatureIssues struct {
+	Tracker       string          `json:"tracker,omitempty"`
+	Groups        []tracker.Group `json:"groups,omitempty"`
+	PRs           []tracker.PR    `json:"prs,omitempty"`
+	OtherPRs      []int           `json:"other_prs,omitempty"`
+	IssuesAt      time.Time       `json:"issues_at"`
+	PRsAt         time.Time       `json:"prs_at"`
+	IssuesProblem string          `json:"issues_problem,omitempty"`
+	PRsProblem    string          `json:"prs_problem,omitempty"`
+	Loading       bool            `json:"loading,omitempty"`
 }
 
 // WorktreeInfo is one worktree as the deck sees it, plus its hosted agents.
@@ -244,4 +265,21 @@ type FileStat struct {
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Deleted int    `json:"deleted"`
+}
+
+// Ago is how long ago at was, for the age of fetched data: "never", "just
+// now", "3 min ago", "2 h ago".
+func Ago(at, now time.Time) string {
+	if at.IsZero() {
+		return "never"
+	}
+	age := now.Sub(at)
+	switch {
+	case age < time.Minute:
+		return "just now"
+	case age < time.Hour:
+		return fmt.Sprintf("%d min ago", int(age.Minutes()))
+	}
+
+	return fmt.Sprintf("%d h ago", int(age.Hours()))
 }

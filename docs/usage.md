@@ -104,6 +104,15 @@ program that exits before it draws anything leaves a red `claude exited before i
   features and `enter` shows one; ym remembers the pick for that worktree only, and `esc` goes
   back to the list. `ctrl+4` needs a terminal that reports it as its own key (the
   kitty keyboard protocol); without it, use `ctrl+space 4`.
+
+  `tab` / `shift+tab` switch between the feature's views: **Sessions** (above) and **Issues**.
+  Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
+  with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
+  review decision. PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  select an issue or a PR, `o` opens it in the browser, and `enter` goes to the session working on
+  its branch. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
+  overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
+  Set where the issues come from with `ym ctl feature set` (see [ctl.md](ctl.md#feature-managers)).
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
   opened worktree, so it toggles between the deck and your latest work.
 - **Terminal panes:** `alt+v` / `alt+s` split right / below, `alt+z` zooms, `alt+x` closes,

@@ -197,3 +197,35 @@ func TestPRFromURL(t *testing.T) {
 		t.Errorf("pr = %+v %v", pr, ok)
 	}
 }
+
+func TestGroupsOrderMilestonesAndKinds(t *testing.T) {
+	board := Board{
+		Milestones: []string{"V1", "V2", "Empty"},
+		Issues: []Issue{
+			{ID: "SCH-1100", Kind: KindDone, Milestone: "V1"},
+			{ID: "SCH-998", Kind: KindDone, Milestone: "V1"},
+			{ID: "SCH-1106", Kind: KindProgress, Milestone: "V1"},
+			{ID: "SCH-1200", Kind: KindTodo},
+			{ID: "SCH-1117", Kind: KindCanceled, Milestone: "V2"},
+		},
+	}
+
+	var got []string
+	for _, group := range board.Groups() {
+		got = append(got, "["+group.Milestone+"]")
+		for _, issue := range group.Issues {
+			got = append(got, issue.ID)
+		}
+	}
+	want := []string{"[V1]", "SCH-1106", "SCH-998", "SCH-1100", "[V2]", "SCH-1117", "[]", "SCH-1200"}
+	if !slices.Equal(got, want) {
+		t.Errorf("groups = %v\nwant     %v", got, want)
+	}
+}
+
+func TestPRSummary(t *testing.T) {
+	pr := PR{State: "OPEN", Draft: true, Additions: 410, Deletions: 22, Files: 5, FilesViewed: 2, Review: "APPROVED"}
+	if got, want := pr.Summary(), "draft · +410/−22 · 2/5 files viewed · approved"; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}

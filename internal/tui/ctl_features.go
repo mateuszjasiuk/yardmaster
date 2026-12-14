@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -223,19 +225,53 @@ func (m Model) ctlFeatureKey(key string) (repoName, name string, err error) {
 	return repoName, name, nil
 }
 
+// featureShowWait is how long `feature show` waits for a first fetch.
+const featureShowWait = 15 * time.Second
+
 // ctlFeatureShow answers `ym ctl feature show`: the feature's sessions now,
-// and its open questions read from the notes off the UI loop.
+// its open questions read from the notes off the UI loop, and its issues and
+// PRs from the last fetch. When nothing was fetched yet, it fetches first and
+// waits up to featureShowWait; a slower fetch is reported as still fetching.
 func (m Model) ctlFeatureShow(p *ctl.Pending) (tea.Model, tea.Cmd) {
-	overview, err := m.featureOverview(p.Req.Feature)
+	key := p.Req.Feature
+	overview, err := m.featureOverview(key)
 	if err != nil {
 		p.Fail(err)
 		return m, nil
 	}
 
+	entry := m.featureBoards[key]
+	if !entry.prsTried.IsZero() || entry.loading {
+		overview.Issues = m.featureIssues(key)
+		return m, func() tea.Msg {
+			readFeatureQuestions(&overview)
+			p.Reply(ctl.Response{OK: true, Overview: &overview})
+			return nil
+		}
+	}
+
+	fetch, fetchErr := m.startFeatureFetch(key, true)
+	name := trackerName(m.state.Features[key])
+	overview.Issues = m.featureIssues(key)
 	return m, func() tea.Msg {
 		readFeatureQuestions(&overview)
-		p.Reply(ctl.Response{OK: true, Overview: &overview})
-		return nil
+		if fetchErr != nil {
+			p.Reply(ctl.Response{OK: true, Overview: &overview})
+			return nil
+		}
+
+		done := make(chan featureFetchedMsg, 1)
+		go func() { done <- runFeatureFetch(context.Background(), fetch) }()
+		select {
+		case msg := <-done:
+			overview.Issues = issuesReport(name, entry.with(msg, time.Now()))
+			p.Reply(ctl.Response{OK: true, Overview: &overview})
+			return msg
+		case <-time.After(featureShowWait):
+			overview.Issues.Loading = true
+			p.Reply(ctl.Response{OK: true, Overview: &overview})
+			return <-done
+		}
 	}
 }
 

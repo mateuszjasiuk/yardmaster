@@ -5,7 +5,10 @@
 package tracker
 
 import (
+	"cmp"
+	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -79,4 +82,71 @@ func prFromURL(url string) (PRRef, bool) {
 	}
 
 	return PRRef{Repo: strings.ToLower(match[1]), Number: number}, true
+}
+
+// Group is one milestone's issues, in the order the overview shows them.
+type Group struct {
+	Milestone string  `json:"milestone"`
+	Issues    []Issue `json:"issues"`
+}
+
+// Groups puts the issues under their milestones, in the board's milestone
+// order and "" (no milestone) last; within a milestone by kind (in progress
+// first, canceled last), then by id. A milestone without issues is left out.
+func (b Board) Groups() []Group {
+	order := append(slices.Clone(b.Milestones), "")
+	var groups []Group
+	for _, milestone := range order {
+		var issues []Issue
+		for _, issue := range b.Issues {
+			if issue.Milestone == milestone {
+				issues = append(issues, issue)
+			}
+		}
+		if len(issues) == 0 {
+			continue
+		}
+		slices.SortStableFunc(issues, compareIssues)
+		groups = append(groups, Group{Milestone: milestone, Issues: issues})
+	}
+
+	return groups
+}
+
+// compareIssues sorts by kind, then by id: SCH-998 before SCH-1100, by number.
+func compareIssues(first, second Issue) int {
+	if byKind := cmp.Compare(first.Kind.Order(), second.Kind.Order()); byKind != 0 {
+		return byKind
+	}
+	if byLength := cmp.Compare(len(first.ID), len(second.ID)); byLength != 0 {
+		return byLength
+	}
+
+	return cmp.Compare(first.ID, second.ID)
+}
+
+// Summary is the PR in a few words: "draft · +410/−22 · 2/5 files viewed",
+// with "approved" or "changes requested" when a review decided.
+func (pr PR) Summary() string {
+	parts := []string{pr.StateWord(), fmt.Sprintf("+%d/−%d", pr.Additions, pr.Deletions)}
+	if pr.Files > 0 {
+		parts = append(parts, fmt.Sprintf("%d/%d files viewed", pr.FilesViewed, pr.Files))
+	}
+	switch pr.Review {
+	case "APPROVED":
+		parts = append(parts, "approved")
+	case "CHANGES_REQUESTED":
+		parts = append(parts, "changes requested")
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// StateWord is "draft", "open", "merged" or "closed".
+func (pr PR) StateWord() string {
+	if pr.State == "OPEN" && pr.Draft {
+		return "draft"
+	}
+
+	return strings.ToLower(pr.State)
 }

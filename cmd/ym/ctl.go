@@ -7,12 +7,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 const ctlUsage = `usage: ym ctl <command> [flags]
@@ -574,6 +576,8 @@ func formatOverview(overview ctl.FeatureOverview) string {
 		b.WriteString("  " + mark + formatWorktree(session) + "\n")
 	}
 
+	b.WriteString(formatIssues(overview.Issues, time.Now()))
+
 	switch {
 	case overview.NotesProblem != "":
 		b.WriteString("open questions: " + overview.NotesProblem + "\n")
@@ -587,6 +591,68 @@ func formatOverview(overview ctl.FeatureOverview) string {
 	}
 
 	return b.String()
+}
+
+// formatIssues renders a feature's issues for `feature show`: where they come
+// from and how old they are, then per milestone each issue with its PRs, then
+// the PRs no issue links to.
+func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
+	var b strings.Builder
+	nothing := issues.Tracker == "" && len(issues.PRs) == 0 && issues.IssuesProblem == "" && issues.PRsProblem == "" && !issues.Loading
+	if nothing {
+		return "issues: no tracker (feature set --linear-project or --github-issue) and no PRs\n"
+	}
+	source := issues.Tracker
+	if source == "" {
+		source = "no tracker"
+	}
+	fmt.Fprintf(&b, "issues (%s; issues fetched %s, PRs %s", source, ctl.Ago(issues.IssuesAt, now), ctl.Ago(issues.PRsAt, now))
+	if issues.Loading {
+		b.WriteString("; still fetching")
+	}
+	b.WriteString("):\n")
+	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem} {
+		if problem != "" {
+			b.WriteString("  failed: " + problem + "\n")
+		}
+	}
+
+	prs := map[int]tracker.PR{}
+	for _, pr := range issues.PRs {
+		prs[pr.Number] = pr
+	}
+	for _, group := range issues.Groups {
+		name := group.Milestone
+		if name == "" {
+			name = "No milestone"
+		}
+		b.WriteString("  " + name + "\n")
+		for _, issue := range group.Issues {
+			fmt.Fprintf(&b, "    %s  %s  %s\n", issue.ID, issue.Status, issue.Title)
+			for _, ref := range issue.PRs {
+				b.WriteString("      " + formatPR(ref.Number, prs) + "\n")
+			}
+		}
+	}
+	if len(issues.OtherPRs) > 0 {
+		b.WriteString("  other PRs (the feature's branches, on no issue)\n")
+		for _, number := range issues.OtherPRs {
+			b.WriteString("    " + formatPR(number, prs) + "  " + prs[number].Title + "\n")
+		}
+	}
+
+	return b.String()
+}
+
+// formatPR is "#3083  draft · +410/−22 · 2/5 files viewed", or the number
+// alone for a PR that wasn't fetched.
+func formatPR(number int, prs map[int]tracker.PR) string {
+	pr, ok := prs[number]
+	if !ok {
+		return fmt.Sprintf("#%d (not fetched)", number)
+	}
+
+	return fmt.Sprintf("#%d  %s", number, pr.Summary())
 }
 
 func printFiles(title string, files []ctl.FileStat) {
