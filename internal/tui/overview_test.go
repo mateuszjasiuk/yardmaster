@@ -137,9 +137,9 @@ func TestOverviewGridNeighbours(t *testing.T) {
 		{overviewSessions, session.FocusLeft, overviewSessions},
 		{overviewIssues, session.FocusDown, overviewIssues},
 	}
-	for _, tc := range cases {
-		if got := overviewNeighbour(grid, tc.from, tc.dir); got != tc.want {
-			t.Errorf("from %s going %v: %s, want %s", overviewBoxNames[tc.from], tc.dir, overviewBoxNames[got], overviewBoxNames[tc.want])
+	for _, move := range cases {
+		if got := overviewNeighbour(grid, move.from, move.dir); got != move.want {
+			t.Errorf("from %s going %v: %s, want %s", overviewBoxNames[move.from], move.dir, overviewBoxNames[got], overviewBoxNames[move.want])
 		}
 	}
 

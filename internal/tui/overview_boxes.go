@@ -156,7 +156,8 @@ func (m Model) overviewMaxScroll(box int) int {
 	w, h := m.sessionSize()
 	layout := m.overviewLayout(key, w, h)
 	scrolled := layout.boxes[box]
-	room := layout.sizes[box].h - len(scrolled.head)
+	// A head taller than the box leaves no room for lines.
+	room := max(0, layout.sizes[box].h-len(scrolled.head))
 
 	return max(0, len(scrolled.lines)-room)
 }
@@ -265,34 +266,44 @@ func (m Model) handleOverviewFocusKey(pressed string) (Model, bool) {
 // itself at the edge. Moving sideways keeps the row, or takes the last row
 // of a shorter column.
 func overviewNeighbour(columns [][]int, box int, dir session.FocusDir) int {
-	for x, column := range columns {
-		y := slices.Index(column, box)
-		if y < 0 {
-			continue
-		}
-		switch dir {
-		case session.FocusUp:
-			y--
-		case session.FocusDown:
-			y++
-		case session.FocusLeft:
-			x--
-		case session.FocusRight:
-			x++
-		}
-		if x < 0 || x >= len(columns) || y < 0 {
-			return box
-		}
-		target := columns[x]
-		if dir == session.FocusUp || dir == session.FocusDown {
-			if y >= len(target) {
-				return box
-			}
-			return target[y]
-		}
-
-		return target[min(y, len(target)-1)]
+	column, row := overviewPlace(columns, box)
+	if column < 0 {
+		return box
 	}
 
-	return box
+	switch dir {
+	case session.FocusUp:
+		row--
+	case session.FocusDown:
+		row++
+	case session.FocusLeft:
+		column--
+	case session.FocusRight:
+		column++
+	}
+	if column < 0 || column >= len(columns) || row < 0 {
+		return box
+	}
+	target := columns[column]
+	sideways := dir == session.FocusLeft || dir == session.FocusRight
+	if sideways {
+		row = min(row, len(target)-1)
+	}
+	if row >= len(target) {
+		return box
+	}
+
+	return target[row]
+}
+
+// overviewPlace is the column and row of box in columns, or -1, -1.
+func overviewPlace(columns [][]int, box int) (int, int) {
+	for column, boxes := range columns {
+		row := slices.Index(boxes, box)
+		if row >= 0 {
+			return column, row
+		}
+	}
+
+	return -1, -1
 }
