@@ -143,3 +143,12 @@ func TestTimelineBarSplitsPlanAndActual(t *testing.T) {
 		t.Errorf("the plan should be white and the actual green, both on 9 Dec only: %q", split)
 	}
 }
+
+func TestTodaysLineRunsThroughSectionRows(t *testing.T) {
+	day := func(dayOfMonth int) time.Time { return time.Date(2026, 12, dayOfMonth, 0, 0, 0, 0, time.UTC) }
+	days := []time.Time{day(7), day(8), day(9)}
+
+	if got := ansi.Strip(timelineTodayRow(days, 2, "2026-12-08")); got != "  │   " {
+		t.Errorf("a section row should carry only today's line: %q", got)
+	}
+}

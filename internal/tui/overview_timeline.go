@@ -128,7 +128,8 @@ func (m Model) overviewTimelineBox(key string, w int) overviewBox {
 
 	for _, section := range chart.Sections {
 		if section.Name != "" {
-			box.lines = append(box.lines, "  "+headerStyle.Render(truncateTo(section.Name, w-2)))
+			name := padLine(headerStyle.Render(truncateTo(section.Name, labelW)), labelW)
+			box.lines = append(box.lines, "  "+name+" "+timelineTodayRow(days, dayW, today))
 		}
 		for _, task := range section.Tasks {
 			label := padLine(timelineLabelStyle(task, kinds).Render(truncateTo(task.Label, labelW)), labelW)
@@ -246,7 +247,7 @@ func timelineBar(task gantt.Task, days []time.Time, dayW int, today string, styl
 		case inActual:
 			b.WriteString(style.Render(strings.Repeat("▄", dayW)))
 		case day.Format("2006-01-02") == today:
-			b.WriteString(accentStyle.Render(padLine("┊", dayW)))
+			b.WriteString(accentStyle.Render(padLine(timelineTodayLine, dayW)))
 		default:
 			b.WriteString(strings.Repeat(" ", dayW))
 		}
@@ -308,6 +309,24 @@ func chartDay(at time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// timelineTodayLine marks today's column on every row that has room for it.
+const timelineTodayLine = "│"
+
+// timelineTodayRow is a row of day cells with nothing but today's line, for a
+// section's name, so the line runs down the whole chart.
+func timelineTodayRow(days []time.Time, dayW int, today string) string {
+	var b strings.Builder
+	for _, day := range days {
+		if day.Format("2006-01-02") == today {
+			b.WriteString(accentStyle.Render(padLine(timelineTodayLine, dayW)))
+			continue
+		}
+		b.WriteString(strings.Repeat(" ", dayW))
+	}
+
+	return b.String()
+}
+
 // timelineAxis labels the days: the day of the month when a cell has room
 // for it, else the weekday's first letter. Today is bright.
 func timelineAxis(days []time.Time, dayW int, today string) string {
@@ -344,5 +363,5 @@ func timelineLegend() []string {
 
 	entries = append(entries, planStyle.Render("▀")+" "+countStyle.Render("plan"), countStyle.Render("▄")+" "+countStyle.Render("actual, in its status colour"))
 
-	return append(entries, accentStyle.Render("┊")+" "+countStyle.Render("today"))
+	return append(entries, accentStyle.Render(timelineTodayLine)+" "+countStyle.Render("today"))
 }
