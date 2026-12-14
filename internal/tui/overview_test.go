@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/session"
 )
 
 // overviewModel is featureModel on worktree a's overview, with notes whose
@@ -118,6 +119,47 @@ func TestOverviewBoxHeightsGiveTheRestToOneBox(t *testing.T) {
 	got = overviewBoxHeights(40, []int{3, 40, 50, 40}, overviewTimeline)
 	if !slices.Equal(got, []int{3, 8, 8, 13}) {
 		t.Errorf("heights = %v, want the others at a quarter of the room and the timeline the rest", got)
+	}
+}
+
+func TestOverviewGridNeighbours(t *testing.T) {
+	grid := [][]int{{overviewSessions, overviewIssues}, {overviewQuestions, overviewTimeline}}
+	cases := []struct {
+		from int
+		dir  session.FocusDir
+		want int
+	}{
+		{overviewSessions, session.FocusRight, overviewQuestions},
+		{overviewSessions, session.FocusDown, overviewIssues},
+		{overviewIssues, session.FocusRight, overviewTimeline},
+		{overviewTimeline, session.FocusUp, overviewQuestions},
+		{overviewTimeline, session.FocusLeft, overviewIssues},
+		{overviewSessions, session.FocusLeft, overviewSessions},
+		{overviewIssues, session.FocusDown, overviewIssues},
+	}
+	for _, move := range cases {
+		if got := overviewNeighbour(grid, move.from, move.dir); got != move.want {
+			t.Errorf("from %s going %v: %s, want %s", overviewBoxNames[move.from], move.dir, overviewBoxNames[got], overviewBoxNames[move.want])
+		}
+	}
+
+	stacked := [][]int{{overviewSessions, overviewQuestions, overviewIssues, overviewTimeline}}
+	if got := overviewNeighbour(stacked, overviewQuestions, session.FocusDown); got != overviewIssues {
+		t.Errorf("stacked, down from the questions: %s", overviewBoxNames[got])
+	}
+}
+
+func TestOverviewDrawsTwoColumnsOnAWideScreen(t *testing.T) {
+	m, _ := overviewModel(t)
+	m = readOverviewNotes(t, m)
+
+	lines := strings.Split(ansi.Strip(m.renderOverview(160, 30)), "\n")
+	if !strings.Contains(lines[0], "[1] Sessions") || !strings.Contains(lines[0], "[2] Open questions") {
+		t.Errorf("the first row should hold Sessions and Open questions side by side:\n%s", strings.Join(lines, "\n"))
+	}
+	narrow := ansi.Strip(m.renderOverview(100, 30))
+	if strings.Contains(strings.Split(narrow, "\n")[0], "[2]") {
+		t.Errorf("a narrow overview should stack the boxes:\n%s", narrow)
 	}
 }
 
@@ -325,5 +367,20 @@ func TestOverviewChecksStopOffScreen(t *testing.T) {
 	mm, cmd := m.handleOverviewTick()
 	if m = mm.(Model); m.overviewTicking || cmd != nil {
 		t.Fatal("off the overview, the checks should stop")
+	}
+}
+
+func TestYMModeHJKLMovesBetweenTheOverviewBoxes(t *testing.T) {
+	m, _ := overviewModel(t)
+	m.screen = screenOverview
+	m.width, m.height = 160, 40
+
+	mm, _ := m.ymFocus(session.FocusRight)
+	if focus := mm.(Model).overviewFocus; focus != overviewQuestions {
+		t.Fatalf("l from Sessions should focus the open questions, got %s", overviewBoxNames[focus])
+	}
+	mm, _ = mm.(Model).ymFocus(session.FocusDown)
+	if focus := mm.(Model).overviewFocus; focus != overviewTimeline {
+		t.Fatalf("j from the open questions should focus the timeline, got %s", overviewBoxNames[focus])
 	}
 }

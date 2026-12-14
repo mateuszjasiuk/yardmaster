@@ -350,8 +350,15 @@ func (m Model) togglePicker() (tea.Model, tea.Cmd) {
 }
 
 // ymFocus moves the focus one pane in dir: between nvim and the agent side by
-// side, between terminal panes on the terminal view.
+// side, between terminal panes on the terminal view, and between the boxes of
+// a feature's overview.
 func (m Model) ymFocus(dir session.FocusDir) (tea.Model, tea.Cmd) {
+	if m.screen == screenOverview && m.current != nil && m.overviewFeature() != "" {
+		w, h := m.sessionSize()
+		layout := m.overviewLayout(m.overviewFeature(), w, h)
+		m.overviewFocus = overviewNeighbour(layout.columns, m.overviewFocus, dir)
+		return m, nil
+	}
 	if m.sideBySideShown() {
 		switch {
 		case dir == session.FocusLeft && m.screen == screenAgent:

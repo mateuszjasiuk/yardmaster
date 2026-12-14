@@ -105,9 +105,11 @@ program that exits before it draws anything leaves a red `claude exited before i
   back to the list. `ctrl+4` needs a terminal that reports it as its own key (the
   kitty keyboard protocol); without it, use `ctrl+space 4`.
 
-  A feature's overview is one screen of four boxes, top to bottom: **Sessions** (above), **Open
-  questions**, **Issues** and **Timeline**. `tab` / `shift+tab` or `1`–`4` move the focus; the
-  focused box has the lit border, takes the rows the others don't need, and gets the arrow keys.
+  A feature's overview is one screen of four boxes in a 2×2 grid: **Sessions** (above) and
+  **Open questions** on top, **Issues** and **Timeline** below. Each column shares its height
+  between its two boxes; under 120 columns the four boxes stack. `tab` / `shift+tab`, `1`–`4`
+  or `h` / `j` / `k` / `l` in ym mode move the focus; the focused box has the lit border, takes
+  the rows the other box in its column doesn't need, and gets the arrow keys.
   A box that doesn't fit says which lines it shows in its bottom border. Long open questions wrap.
   Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
   with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
