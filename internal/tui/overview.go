@@ -54,7 +54,7 @@ type overviewRow struct {
 // It reads files, so it runs off the UI loop.
 func readNotes(dir string, last notesReading) notesReading {
 	if dir == "" {
-		return notesReading{problem: "no notes folder: the feature was started without --notes (feature drop, then feature new … --notes)"}
+		return notesReading{problem: "no notes folder: set one with `ym ctl feature set <repo/name> --notes <folder>`"}
 	}
 	expanded, err := config.ExpandTilde(dir)
 	if err != nil {
@@ -136,8 +136,9 @@ func (m Model) handleOverviewNotes(msg overviewNotesMsg) (tea.Model, tea.Cmd) {
 		m.overviewNotes = map[string]notesReading{}
 	}
 	m.overviewNotes[msg.dir] = msg.reading
+	fetch := m.featureFetchCmd(false, false)
 
-	return m, tea.Tick(overviewNotesEvery, func(time.Time) tea.Msg { return overviewTickMsg{} })
+	return m, tea.Batch(fetch, tea.Tick(overviewNotesEvery, func(time.Time) tea.Msg { return overviewTickMsg{} }))
 }
 
 // handleOverviewTick checks the notes again while the overview is on screen.

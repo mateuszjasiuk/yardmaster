@@ -1,0 +1,250 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/stack"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
+)
+
+const (
+	// featureIssuesEvery and featurePRsEvery are how often the overview fetches
+	// the shown feature's issues and PRs while it is on screen.
+	featureIssuesEvery = 5 * time.Minute
+	featurePRsEvery    = 2 * time.Minute
+	// featureStaleOnOpen: opening the overview fetches at once when the last
+	// try is older than this.
+	featureStaleOnOpen = time.Minute
+)
+
+// featureBoard is what was last fetched for one feature: its issues and the
+// details of their PRs, and how the last tries went. Only memory holds it.
+type featureBoard struct {
+	board    tracker.Board
+	prs      map[int]tracker.PR
+	issuesAt time.Time
+	prsAt    time.Time
+	// issuesTried and prsTried are when the last fetch started, so a failure
+	// waits a full interval too.
+	issuesTried time.Time
+	prsTried    time.Time
+	issuesErr   string
+	prsErr      string
+	loading     bool
+	// stopped: Linear refused the key twice; no more fetches until the user
+	// presses r.
+	stopped bool
+}
+
+// featureFetchedMsg is the answer of one fetch for feature. issues is nil when
+// the fetch read only PRs.
+type featureFetchedMsg struct {
+	feature   string
+	issues    *tracker.Board
+	issuesErr error
+	prs       map[int]tracker.PR
+	prsErr    error
+}
+
+// featureFetch is everything one fetch needs, read on the UI loop so the fetch
+// itself never touches the model.
+type featureFetch struct {
+	feature string
+	dir     string
+	// linearProject or githubIssue is the tracker; neither means PRs only.
+	linearProject string
+	githubIssue   int
+	linear        *tracker.Linear
+	withIssues    bool
+	// board is the last board, for its PRs when the issues aren't fetched.
+	board tracker.Board
+	// branchPRs are the PRs of the feature's worktrees, for "Other PRs".
+	branchPRs []int
+}
+
+// featureFetchCmd starts a fetch for the shown feature when one is due: issues
+// every featureIssuesEvery, PRs every featurePRsEvery, or both when opening
+// and the last try is older than featureStaleOnOpen. force fetches both now
+// (the r key) and lifts a stop. It returns nil when nothing is due.
+func (m *Model) featureFetchCmd(opening, force bool) tea.Cmd {
+	key := m.overviewFeature()
+	if key == "" {
+		return nil
+	}
+	if m.featureBoards == nil {
+		m.featureBoards = map[string]featureBoard{}
+	}
+	entry := m.featureBoards[key]
+	if entry.loading || entry.stopped && !force {
+		return nil
+	}
+
+	now := time.Now()
+	issuesDue := force || due(entry.issuesTried, now, featureIssuesEvery, opening)
+	prsDue := issuesDue || due(entry.prsTried, now, featurePRsEvery, opening)
+	if !prsDue {
+		return nil
+	}
+	fetch, err := m.featureFetchFor(key, issuesDue)
+	if err != nil {
+		entry.issuesErr, entry.issuesTried = err.Error(), now
+		m.featureBoards[key] = entry
+		return nil
+	}
+
+	entry.loading, entry.stopped, entry.prsTried = true, false, now
+	if issuesDue {
+		entry.issuesTried = now
+	}
+	m.featureBoards[key] = entry
+
+	return func() tea.Msg { return runFeatureFetch(context.Background(), fetch) }
+}
+
+// due reports whether a fetch last tried at tried is due: never tried, older
+// than every, or older than featureStaleOnOpen when the overview just opened.
+func due(tried, now time.Time, every time.Duration, opening bool) bool {
+	age := now.Sub(tried)
+	if tried.IsZero() || age >= every {
+		return true
+	}
+
+	return opening && age >= featureStaleOnOpen
+}
+
+// featureFetchFor reads what a fetch of feature needs. A Linear project in a
+// repo without a key_command is an error: that repo never calls Linear.
+func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, error) {
+	f := m.state.Features[key]
+	info := m.ctlFeature(key)
+	dir := ""
+	for _, group := range m.groups {
+		if group.Repo.Name == info.Repo {
+			dir = group.Repo.Path
+		}
+	}
+	if dir == "" {
+		return featureFetch{}, fmt.Errorf("no repo %s", info.Repo)
+	}
+
+	fetch := featureFetch{
+		feature: key, dir: dir, withIssues: withIssues,
+		linearProject: f.LinearProject, githubIssue: f.GitHubIssue,
+		board: m.featureBoards[key].board,
+	}
+	if f.LinearProject != "" {
+		linear, err := m.linearFor(info.Repo)
+		if err != nil {
+			return featureFetch{}, err
+		}
+		fetch.linear = linear
+	}
+	overview, err := m.featureOverview(key)
+	if err != nil {
+		return featureFetch{}, err
+	}
+	for _, session := range overview.Sessions {
+		if pr, ok := m.sessionPR(session.Repo, session.Branch); ok && !slices.Contains(fetch.branchPRs, pr.Number) {
+			fetch.branchPRs = append(fetch.branchPRs, pr.Number)
+		}
+	}
+
+	return fetch, nil
+}
+
+// linearFor is repoName's Linear client, made once so the key it reads stays
+// in memory for the next fetch.
+func (m *Model) linearFor(repoName string) (*tracker.Linear, error) {
+	command := m.ctrl.cfg.Repos[repoName].Linear.KeyCommand
+	if command == "" {
+		return nil, fmt.Errorf("the feature has a Linear project, but the ym config has no [repos.%s.linear] key_command", repoName)
+	}
+	if m.linearClients == nil {
+		m.linearClients = map[string]*tracker.Linear{}
+	}
+	client, ok := m.linearClients[repoName]
+	if !ok || client.KeyCommand != command {
+		client = &tracker.Linear{KeyCommand: command}
+		m.linearClients[repoName] = client
+	}
+
+	return client, nil
+}
+
+// runFeatureFetch fetches the issues (when asked) and then the PRs they and
+// the feature's worktrees link to, in the feature's repo. PRs in other repos
+// are not fetched. It runs gh and HTTP, so it stays off the UI loop.
+func runFeatureFetch(ctx context.Context, fetch featureFetch) featureFetchedMsg {
+	msg := featureFetchedMsg{feature: fetch.feature}
+	board := fetch.board
+	if fetch.withIssues {
+		fetched, err := fetchIssues(ctx, fetch)
+		msg.issuesErr = err
+		if err == nil {
+			msg.issues, board = &fetched, fetched
+		}
+	}
+
+	repoName, err := stack.RepoNameWithOwner(fetch.dir)
+	if err != nil {
+		msg.prsErr = err
+		return msg
+	}
+	numbers := slices.Clone(fetch.branchPRs)
+	for _, issue := range board.Issues {
+		for _, pr := range issue.PRs {
+			if pr.Repo == repoName && !slices.Contains(numbers, pr.Number) {
+				numbers = append(numbers, pr.Number)
+			}
+		}
+	}
+	slices.Sort(numbers)
+	msg.prs, msg.prsErr = tracker.PRDetails(fetch.dir, numbers)
+
+	return msg
+}
+
+// fetchIssues reads the feature's tracker; a feature without one has no issues.
+func fetchIssues(ctx context.Context, fetch featureFetch) (tracker.Board, error) {
+	switch {
+	case fetch.linearProject != "":
+		return fetch.linear.Project(ctx, fetch.linearProject)
+	case fetch.githubIssue != 0:
+		return tracker.GitHubSubIssues(fetch.dir, fetch.githubIssue)
+	}
+
+	return tracker.Board{}, nil
+}
+
+// handleFeatureFetched keeps a fetch's answer. A failure keeps the last good
+// data and says why next to it; a refused Linear key stops the fetches.
+func (m Model) handleFeatureFetched(msg featureFetchedMsg) (tea.Model, tea.Cmd) {
+	if m.featureBoards == nil {
+		m.featureBoards = map[string]featureBoard{}
+	}
+	entry := m.featureBoards[msg.feature]
+	entry.loading = false
+	now := time.Now()
+
+	switch {
+	case msg.issues != nil:
+		entry.board, entry.issuesAt, entry.issuesErr = *msg.issues, now, ""
+	case msg.issuesErr != nil:
+		entry.issuesErr = msg.issuesErr.Error()
+		entry.stopped = errors.Is(msg.issuesErr, tracker.ErrLinearKey)
+	}
+	if msg.prsErr != nil {
+		entry.prsErr = msg.prsErr.Error()
+	} else {
+		entry.prs, entry.prsAt, entry.prsErr = msg.prs, now, ""
+	}
+	m.featureBoards[msg.feature] = entry
+
+	return m, nil
+}

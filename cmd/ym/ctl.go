@@ -12,6 +12,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
 )
 
 const ctlUsage = `usage: ym ctl <command> [flags]
@@ -126,6 +127,7 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	var text *string
 	readStdin := false
 	worktreeFlag := ""
+	notesGiven := false
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		next := func(flag string) (string, error) {
@@ -173,6 +175,29 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 			if req.Notes, err = next(a); err != nil {
 				return req, false, err
 			}
+			notesGiven = true
+		case "--linear-project":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			featureChange(&req).LinearProject = &v
+		case "--github-issue":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			issue, err := strconv.Atoi(strings.TrimPrefix(v, "#"))
+			if err != nil || issue < 0 {
+				return req, false, fmt.Errorf("--github-issue wants an issue number, got %q", v)
+			}
+			featureChange(&req).GitHubIssue = &issue
+		case "--timeline":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			featureChange(&req).Timeline = &v
 		case "--prompt":
 			v, err := next(a)
 			if err != nil {
@@ -251,6 +276,10 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 			return req, false, err
 		}
 	case "feature":
+		// feature set changes the notes only when --notes is given, also to "".
+		if notesGiven && len(positional) > 0 && positional[0] == "set" {
+			featureChange(&req).Notes = &req.Notes
+		}
 		if err := parseFeatureArgs(&req, positional); err != nil {
 			return req, false, err
 		}
@@ -259,6 +288,9 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	}
 	if worktreeFlag != "" && req.Op != ctl.OpStage && req.Op != ctl.OpDescribe {
 		return req, false, fmt.Errorf("--worktree is only for stage and describe")
+	}
+	if req.Change != nil && req.Op != ctl.OpFeatureNew && req.Op != ctl.OpFeatureSet {
+		return req, false, fmt.Errorf("--linear-project, --github-issue and --timeline are only for feature new and feature set")
 	}
 	if req.Model != "" && req.Op != ctl.OpSpawn {
 		return req, false, fmt.Errorf("--model is only for spawn")
@@ -300,10 +332,20 @@ func textArg(text *string, rest []string) string {
 	return strings.Join(rest, " ")
 }
 
+// featureChange is req's feature change, made on the first flag that sets
+// part of it.
+func featureChange(req *ctl.Request) *state.FeatureChange {
+	if req.Change == nil {
+		req.Change = &state.FeatureChange{}
+	}
+
+	return req.Change
+}
+
 // parseFeatureArgs fills req for `ym ctl feature <sub> …`.
 func parseFeatureArgs(req *ctl.Request, positional []string) error {
 	if len(positional) == 0 {
-		return fmt.Errorf("feature takes new, add, list, show or drop")
+		return fmt.Errorf("feature takes new, add, set, rename, list, show or drop")
 	}
 	sub, args := positional[0], positional[1:]
 
@@ -320,6 +362,18 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 			return fmt.Errorf("feature add takes a feature and a worktree")
 		}
 		req.Feature, req.Worktree = args[0], args[1]
+	case "set":
+		req.Op = ctl.OpFeatureSet
+		if len(args) != 1 || req.Change == nil {
+			return fmt.Errorf("feature set takes a feature and at least one of --notes, --linear-project, --github-issue, --timeline")
+		}
+		req.Feature = args[0]
+	case "rename":
+		req.Op = ctl.OpFeatureRename
+		if len(args) != 2 || strings.Contains(args[1], "/") {
+			return fmt.Errorf("feature rename takes a feature and its new name (without the repo)")
+		}
+		req.Feature, req.NewName = args[0], args[1]
 	case "list":
 		req.Op = ctl.OpFeatureList
 	case "show":
@@ -335,7 +389,7 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 		}
 		req.Feature = args[0]
 	default:
-		return fmt.Errorf("unknown feature command %q (new, add, list, show or drop)", sub)
+		return fmt.Errorf("unknown feature command %q (new, add, set, rename, list, show or drop)", sub)
 	}
 	return nil
 }
@@ -485,6 +539,15 @@ func formatFeature(f ctl.FeatureInfo) string {
 	}
 	if f.Notes != "" {
 		b.WriteString("  notes=" + f.Notes)
+	}
+	if f.LinearProject != "" {
+		b.WriteString("  linear=" + strconv.Quote(f.LinearProject))
+	}
+	if f.GitHubIssue != 0 {
+		b.WriteString("  issue=#" + strconv.Itoa(f.GitHubIssue))
+	}
+	if f.Timeline != "" {
+		b.WriteString("  timeline=" + f.Timeline)
 	}
 	return b.String()
 }

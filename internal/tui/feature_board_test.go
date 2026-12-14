@@ -1,0 +1,73 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
+)
+
+func TestCtlFeatureSetAndRename(t *testing.T) {
+	m := featureModel(t)
+	project := "TOIL"
+	m.featureBoards = map[string]featureBoard{"r/f": {board: tracker.Board{Milestones: []string{"V1"}}}}
+
+	m, resp := ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureSet, Feature: "r/f", Change: &state.FeatureChange{LinearProject: &project}})
+	if !resp.OK || m.state.Features["r/f"].LinearProject != "TOIL" {
+		t.Fatalf("set: %+v %+v", resp, m.state.Features["r/f"])
+	}
+	if _, kept := m.featureBoards["r/f"]; kept {
+		t.Fatal("a new tracker should forget the old fetch")
+	}
+
+	m.overviewPick = "r/f"
+	m, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureRename, Feature: "r/f", NewName: "toil"})
+	if !resp.OK || m.state.Features["r/toil"] == nil || m.overviewPick != "r/toil" {
+		t.Fatalf("rename: %+v pick=%q", resp, m.overviewPick)
+	}
+	if _, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureRename, Feature: "r/toil", NewName: "bad name"}); resp.OK {
+		t.Fatal("a name that isn't a valid worktree name should be refused")
+	}
+}
+
+func TestFeatureFetchIsDue(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name    string
+		tried   time.Time
+		opening bool
+		want    bool
+	}{
+		{"never tried", time.Time{}, false, true},
+		{"tried 30 s ago", now.Add(-30 * time.Second), false, false},
+		{"tried 30 s ago, opening", now.Add(-30 * time.Second), true, false},
+		{"tried 90 s ago, opening", now.Add(-90 * time.Second), true, true},
+		{"tried 90 s ago, on screen", now.Add(-90 * time.Second), false, false},
+		{"tried 2 min ago", now.Add(-2 * time.Minute), false, true},
+	}
+	for _, tc := range cases {
+		if got := due(tc.tried, now, featurePRsEvery, tc.opening); got != tc.want {
+			t.Errorf("%s: due = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestLinearProjectWithoutAKeyCommandNeverCallsLinear(t *testing.T) {
+	m := featureModel(t)
+	project := "TOIL"
+	if err := m.state.SetFeature("r/f", state.FeatureChange{LinearProject: &project}); err != nil {
+		t.Fatal(err)
+	}
+	m.current = &workspaceRef{repo: "r", worktree: "a", key: "r/a", path: "/r/.worktrees/a"}
+
+	if cmd := m.featureFetchCmd(true, false); cmd != nil {
+		t.Fatal("no fetch should start without a key_command")
+	}
+	entry := m.featureBoards["r/f"]
+	if !strings.Contains(entry.issuesErr, "[repos.r.linear] key_command") || entry.loading {
+		t.Fatalf("entry = %+v", entry)
+	}
+}

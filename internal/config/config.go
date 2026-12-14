@@ -152,6 +152,17 @@ type RepoConfig struct {
 	// WorktreeFiles replaces the top-level lists for this repo, one list at a
 	// time: a repo that sets only `copy` keeps the default `link`.
 	WorktreeFiles WorktreeFiles `toml:"worktree_files"`
+	// Linear turns on Linear for this repo's features. Repos without it never
+	// call Linear.
+	Linear Linear `toml:"linear"`
+}
+
+// Linear is how ym reaches Linear's API for one repo.
+type Linear struct {
+	// KeyCommand prints a Linear personal API key, such as
+	// `op read op://Work/Linear/credential`. It runs through sh the first time
+	// a key is needed; the key is held in memory only.
+	KeyCommand string `toml:"key_command"`
 }
 
 // Diff configures the diff viewer's git invocations and optional external

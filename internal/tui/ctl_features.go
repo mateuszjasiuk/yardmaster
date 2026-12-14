@@ -58,6 +58,13 @@ func (m Model) ctlFeatureNew(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(err)
 		return m, nil
 	}
+	if req.Change != nil {
+		if err := m.state.SetFeature(req.Feature, *req.Change); err != nil {
+			_ = m.state.DropFeature(req.Feature)
+			p.Fail(err)
+			return m, nil
+		}
+	}
 	p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("created feature %s, managed by %s", req.Feature, m.ctlShownKey(manager))})
 	return m, m.writeStateCmd()
 }
@@ -96,6 +103,47 @@ func (m Model) ctlFeatureDrop(p *ctl.Pending) (tea.Model, tea.Cmd) {
 	return m, m.writeStateCmd()
 }
 
+// ctlFeatureSet changes a feature's notes folder, tracker or timeline. A new
+// tracker forgets what was fetched for the old one.
+func (m Model) ctlFeatureSet(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	if err := m.state.SetFeature(p.Req.Feature, *p.Req.Change); err != nil {
+		p.Fail(err)
+		return m, nil
+	}
+	delete(m.featureBoards, p.Req.Feature)
+
+	p.Reply(ctl.Response{OK: true, Message: "updated feature " + p.Req.Feature})
+	return m, m.writeStateCmd()
+}
+
+// ctlFeatureRename gives a feature a new name in the same repo. The overview
+// keeps showing it when it was picked from the list.
+func (m Model) ctlFeatureRename(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	req := p.Req
+	repoName, _, err := m.ctlFeatureKey(req.Feature)
+	if err != nil {
+		p.Fail(err)
+		return m, nil
+	}
+	if err := repo.ValidateWorktreeName(req.NewName); err != nil {
+		p.Fail(fmt.Errorf("invalid feature name: %w", err))
+		return m, nil
+	}
+	newKey := repoName + "/" + req.NewName
+
+	if err := m.state.RenameFeature(req.Feature, newKey); err != nil {
+		p.Fail(err)
+		return m, nil
+	}
+	if m.overviewPick == req.Feature {
+		m.overviewPick = newKey
+	}
+	delete(m.featureBoards, req.Feature)
+
+	p.Reply(ctl.Response{OK: true, Message: fmt.Sprintf("renamed feature %s to %s", req.Feature, newKey)})
+	return m, m.writeStateCmd()
+}
+
 // ctlFeatures lists every feature. Members whose worktree was removed are left
 // out, and a removed manager shows as none.
 func (m Model) ctlFeatures() []ctl.FeatureInfo {
@@ -118,7 +166,10 @@ func (m Model) ctlFeatures() []ctl.FeatureInfo {
 func (m Model) ctlFeature(key string) ctl.FeatureInfo {
 	f := m.state.Features[key]
 	repoName, name, _ := strings.Cut(key, "/")
-	info := ctl.FeatureInfo{Key: key, Repo: repoName, Name: name, Notes: f.Notes}
+	info := ctl.FeatureInfo{
+		Key: key, Repo: repoName, Name: name, Notes: f.Notes,
+		LinearProject: f.LinearProject, GitHubIssue: f.GitHubIssue, Timeline: f.Timeline,
+	}
 
 	var items []activeItem
 	if it, err := m.ctlLookup(f.Manager); err == nil {

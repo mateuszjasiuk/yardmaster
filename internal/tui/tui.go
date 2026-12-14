@@ -35,6 +35,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 	"github.com/mateuszjasiuk/yardmaster/internal/stack"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 	"github.com/mateuszjasiuk/yardmaster/internal/usage"
 )
 
@@ -598,6 +599,10 @@ type Model struct {
 	overviewPick     string
 	overviewPickIn   string
 	overviewSelected string
+	// featureBoards are the last fetched issues and PRs per feature key, and
+	// linearClients the Linear client per repo, which holds its key in memory.
+	featureBoards map[string]featureBoard
+	linearClients map[string]*tracker.Linear
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist
@@ -1490,7 +1495,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// is on screen.
 		if !model.overviewTicking && model.screen == screenOverview {
 			model.overviewTicking = true
-			cmd = tea.Batch(cmd, model.readOverviewNotesCmd())
+			cmd = tea.Batch(cmd, model.readOverviewNotesCmd(), model.featureFetchCmd(true, false))
 		}
 		return model, cmd
 	}
@@ -1635,6 +1640,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case overviewTickMsg:
 		return m.handleOverviewTick()
+	case featureFetchedMsg:
+		return m.handleFeatureFetched(msg)
 	case overviewNotesMsg:
 		return m.handleOverviewNotes(msg)
 	case loadingTickMsg:

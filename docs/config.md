@@ -57,6 +57,13 @@ copy = [".env", ".env.local"]
 [repos.api.worktree_files]
 copy = [".env*", "apps/*/.env", "node_modules"]
 
+# Turns on Linear for this repo's features (the feature overview's Issues view
+# and `ym ctl feature show`). The command prints a Linear personal API key; ym
+# runs it through sh the first time it needs the key and keeps the key in
+# memory only. Repos without this section never call Linear.
+[repos.api.linear]
+key_command = "op read op://Work/Linear/credential"
+
 # Both providers are enabled by default, with Claude initially selected, so
 # this whole section may be omitted. `default` must also appear in `enabled`.
 [agents]

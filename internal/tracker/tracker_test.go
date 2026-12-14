@@ -1,0 +1,199 @@
+package tracker
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestQueriesNeverAskForPeople(t *testing.T) {
+	queries := map[string]string{
+		"linear":     linearProjectQuery,
+		"sub-issues": subIssuesQuery,
+		"prs":        prDetailsQuery([]int{2783}),
+	}
+	people := []string{"author", "authors", "assignee", "assignees", "login", "creator", "user", "users", "email", "participants"}
+	field := regexp.MustCompile(`\w+`)
+	for name, query := range queries {
+		for _, word := range field.FindAllString(query, -1) {
+			if slices.Contains(people, strings.ToLower(word)) {
+				t.Errorf("%s query asks for %q: %s", name, word, query)
+			}
+		}
+	}
+}
+
+const linearFixture = `{"data":{"projects":{"nodes":[{"name":"TOIL","url":"https://linear.app/x/project/toil",
+"projectMilestones":{"nodes":[{"name":"V2","sortOrder":2},{"name":"V1","sortOrder":1}]},
+"issues":{"nodes":[
+ {"identifier":"SCH-1106","title":"api TOIL module","url":"https://linear.app/x/issue/SCH-1106","state":{"name":"In Review","type":"started"},
+  "projectMilestone":{"name":"V1"},"attachments":{"nodes":[
+   {"url":"https://github.com/ButterSolutions/allgravy/pull/3083"},
+   {"url":"https://github.com/buttersolutions/allgravy/pull/3083#issuecomment-1"},
+   {"url":"https://docs.example.com/spec"}]}},
+ {"identifier":"SCH-1117","title":"later","url":"u","state":{"name":"Todo","type":"unstarted"},"projectMilestone":null,"attachments":{"nodes":[]}}
+]}}]}}}`
+
+func TestDecodeLinearProject(t *testing.T) {
+	board, err := decodeLinearProject([]byte(linearFixture), "TOIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(board.Milestones, []string{"V1", "V2"}) {
+		t.Errorf("milestones = %v, want Linear's sort order V1, V2", board.Milestones)
+	}
+	first := board.Issues[0]
+	want := []PRRef{{Repo: "buttersolutions/allgravy", Number: 3083}}
+	if first.Kind != KindReview || first.Milestone != "V1" || !slices.Equal(first.PRs, want) {
+		t.Errorf("SCH-1106 = %+v; want review, V1 and one PR (the same PR linked twice)", first)
+	}
+	if board.Issues[1].Milestone != "" || board.Issues[1].Kind != KindTodo {
+		t.Errorf("SCH-1117 = %+v", board.Issues[1])
+	}
+}
+
+func TestDecodeLinearProjectRefusesUnclearNames(t *testing.T) {
+	none := `{"data":{"projects":{"nodes":[]}}}`
+	two := `{"data":{"projects":{"nodes":[{"name":"TOIL","url":"https://a"},{"name":"toil","url":"https://b"}]}}}`
+	failed := `{"errors":[{"message":"Query too complex"}]}`
+
+	cases := map[string]string{none: "no Linear project", two: "https://a, https://b", failed: "Query too complex"}
+	for answer, want := range cases {
+		_, err := decodeLinearProject([]byte(answer), "TOIL")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	}
+}
+
+func TestLinearKind(t *testing.T) {
+	cases := []struct {
+		stateType, name string
+		want            Kind
+	}{
+		{"started", "In Progress", KindProgress},
+		{"started", "In Review", KindReview},
+		{"completed", "Done", KindDone},
+		{"canceled", "Duplicate", KindCanceled},
+		{"backlog", "Backlog", KindTodo},
+		{"triage", "Triage", KindTodo},
+	}
+	for _, tc := range cases {
+		if got := linearKind(tc.stateType, tc.name); got != tc.want {
+			t.Errorf("linearKind(%q, %q) = %q, want %q", tc.stateType, tc.name, got, tc.want)
+		}
+	}
+}
+
+// fakeLinear answers each request with the next status, and counts how often
+// the key command ran through the key it printed.
+func fakeLinear(t *testing.T, statuses ...int) (*Linear, *[]string) {
+	t.Helper()
+	var keysSeen []string
+	calls := 0
+	linear := &Linear{KeyCommand: "echo secret-key"}
+	linear.post = func(_ context.Context, key string, _ []byte) (*http.Response, error) {
+		keysSeen = append(keysSeen, key)
+		status := statuses[min(calls, len(statuses)-1)]
+		calls++
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(linearFixture))}, nil
+	}
+
+	return linear, &keysSeen
+}
+
+func TestLinearReadsTheKeyAgainOnceAfterARefusal(t *testing.T) {
+	linear, keysSeen := fakeLinear(t, http.StatusUnauthorized, http.StatusOK)
+	if _, err := linear.Project(context.Background(), "TOIL"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*keysSeen, []string{"secret-key", "secret-key"}) {
+		t.Errorf("keys sent = %v, want the key twice", *keysSeen)
+	}
+
+	refused, _ := fakeLinear(t, http.StatusUnauthorized)
+	_, err := refused.Project(context.Background(), "TOIL")
+	if !errors.Is(err, ErrLinearKey) {
+		t.Errorf("two refusals: err = %v, want ErrLinearKey", err)
+	}
+}
+
+func TestLinearKeyCommandErrorsNeverShowItsOutput(t *testing.T) {
+	linear := &Linear{KeyCommand: "echo secret-key; exit 3"}
+	_, err := linear.Project(context.Background(), "TOIL")
+	if err == nil || strings.Contains(err.Error(), "secret-key") {
+		t.Fatalf("err = %v; want a failure without the command's output", err)
+	}
+
+	empty := &Linear{KeyCommand: "true"}
+	if _, err := empty.Project(context.Background(), "TOIL"); err == nil || !strings.Contains(err.Error(), "printed nothing") {
+		t.Fatalf("empty key: err = %v", err)
+	}
+}
+
+const subIssuesFixture = `{"data":{"repository":{"issue":{"subIssues":{"nodes":[
+ {"number":31,"title":"api","url":"u31","state":"OPEN","stateReason":null,"milestone":{"title":"V2","number":2,"dueOn":null},
+  "closedByPullRequestsReferences":{"nodes":[{"number":40,"repository":{"nameWithOwner":"Me/Repo"}}]}},
+ {"number":32,"title":"web","url":"u32","state":"CLOSED","stateReason":"NOT_PLANNED","milestone":{"title":"V1","number":1,"dueOn":"2026-12-22T00:00:00Z"},
+  "closedByPullRequestsReferences":{"nodes":[]}},
+ {"number":33,"title":"docs","url":"u33","state":"CLOSED","stateReason":"COMPLETED","milestone":null,
+  "closedByPullRequestsReferences":{"nodes":[]}}
+]}}}}}`
+
+func TestDecodeSubIssues(t *testing.T) {
+	board, err := decodeSubIssues([]byte(subIssuesFixture), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(board.Milestones, []string{"V1", "V2"}) {
+		t.Errorf("milestones = %v, want the one with a due date first", board.Milestones)
+	}
+	kinds := []Kind{board.Issues[0].Kind, board.Issues[1].Kind, board.Issues[2].Kind}
+	if !slices.Equal(kinds, []Kind{KindTodo, KindCanceled, KindDone}) {
+		t.Errorf("kinds = %v", kinds)
+	}
+	if !slices.Equal(board.Issues[0].PRs, []PRRef{{Repo: "me/repo", Number: 40}}) || board.Issues[0].ID != "#31" {
+		t.Errorf("#31 = %+v", board.Issues[0])
+	}
+
+	if _, err := decodeSubIssues([]byte(`{"data":{"repository":{"issue":null}}}`), 12); err == nil {
+		t.Error("a missing parent issue should be an error")
+	}
+}
+
+func TestDecodePRDetails(t *testing.T) {
+	answer := `{"data":{"repository":{"p3083":{"number":3083,"url":"u","title":"t","state":"OPEN","isDraft":true,
+ "reviewDecision":null,"headRefName":"b","headRefOid":"abc","additions":10,"deletions":2,
+ "files":{"totalCount":3,"nodes":[{"viewerViewedState":"VIEWED"},{"viewerViewedState":"UNVIEWED"},{"viewerViewedState":"DISMISSED"}]},
+ "commits":{"totalCount":2,"nodes":[{"commit":{"oid":"a1","authoredDate":"2026-12-10T10:00:00Z","additions":5,"deletions":1}},
+  {"commit":{"oid":"abc","authoredDate":"2026-12-11T10:00:00Z","additions":5,"deletions":1}}]}},
+ "p9":null}}}`
+
+	prs, err := decodePRDetails([]byte(answer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prs) != 1 {
+		t.Fatalf("prs = %+v, want the unknown PR left out", prs)
+	}
+	pr := prs[0]
+	if pr.Files != 3 || pr.FilesViewed != 1 || pr.CommitCount != 2 || pr.Commits[1].SHA != "abc" || !pr.Draft {
+		t.Errorf("pr = %+v", pr)
+	}
+}
+
+func TestPRFromURL(t *testing.T) {
+	if _, ok := prFromURL("https://github.com/o/r/issues/5"); ok {
+		t.Error("an issue link is not a PR")
+	}
+	if pr, ok := prFromURL("https://github.com/O/R/pull/5/files"); !ok || pr != (PRRef{"o/r", 5}) {
+		t.Errorf("pr = %+v %v", pr, ok)
+	}
+}

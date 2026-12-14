@@ -13,6 +13,24 @@ type Feature struct {
 	Notes   string `json:"notes,omitempty"`
 	// Worktrees are the members other than the manager.
 	Worktrees []string `json:"worktrees,omitempty"`
+	// LinearProject is the name of the Linear project whose issues the
+	// overview shows. A feature has one tracker: this or GitHubIssue.
+	LinearProject string `json:"linear_project,omitempty"`
+	// GitHubIssue is the parent issue whose sub-issues the overview shows,
+	// for a repo without Linear.
+	GitHubIssue int `json:"github_issue,omitempty"`
+	// Timeline is the Mermaid Gantt file the overview draws; "" means
+	// timeline.md in Notes.
+	Timeline string `json:"timeline,omitempty"`
+}
+
+// FeatureChange is what `ym ctl feature set` changes; nil fields stay as they
+// are. Setting one tracker clears the other.
+type FeatureChange struct {
+	Notes         *string `json:"notes,omitempty"`
+	LinearProject *string `json:"linear_project,omitempty"`
+	GitHubIssue   *int    `json:"github_issue,omitempty"`
+	Timeline      *string `json:"timeline,omitempty"`
 }
 
 // NewFeature records a feature led by manager. It refuses a name already in use
@@ -56,6 +74,59 @@ func (s *State) DropFeature(key string) error {
 		return fmt.Errorf("no feature %s", key)
 	}
 	delete(s.Features, key)
+	return nil
+}
+
+// SetFeature applies change to the feature key. A negative issue number is
+// refused; 0 clears it.
+func (s *State) SetFeature(key string, change FeatureChange) error {
+	f, ok := s.Features[key]
+	if !ok {
+		return fmt.Errorf("no feature %s", key)
+	}
+	if change.LinearProject != nil && change.GitHubIssue != nil && *change.LinearProject != "" && *change.GitHubIssue != 0 {
+		return fmt.Errorf("a feature has one tracker: a Linear project or a GitHub issue, not both")
+	}
+	if change.GitHubIssue != nil && *change.GitHubIssue < 0 {
+		return fmt.Errorf("issue number %d is not valid", *change.GitHubIssue)
+	}
+
+	if change.Notes != nil {
+		f.Notes = *change.Notes
+	}
+	if change.Timeline != nil {
+		f.Timeline = *change.Timeline
+	}
+	if change.LinearProject != nil {
+		f.LinearProject = *change.LinearProject
+		if f.LinearProject != "" {
+			f.GitHubIssue = 0
+		}
+	}
+	if change.GitHubIssue != nil {
+		f.GitHubIssue = *change.GitHubIssue
+		if f.GitHubIssue != 0 {
+			f.LinearProject = ""
+		}
+	}
+
+	return nil
+}
+
+// RenameFeature moves the feature at oldKey to newKey, with its manager,
+// members, notes and links. Both keys are "repo/name" in the same repo.
+func (s *State) RenameFeature(oldKey, newKey string) error {
+	f, ok := s.Features[oldKey]
+	if !ok {
+		return fmt.Errorf("no feature %s", oldKey)
+	}
+	if _, taken := s.Features[newKey]; taken {
+		return fmt.Errorf("feature %s already exists", newKey)
+	}
+
+	delete(s.Features, oldKey)
+	s.Features[newKey] = f
+
 	return nil
 }
 

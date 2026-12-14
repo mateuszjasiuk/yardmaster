@@ -121,6 +121,10 @@ func (m Model) handleCtl(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		mm, cmd = m.ctlFeatureDrop(p)
 	case ctl.OpFeatureShow:
 		mm, cmd = m.ctlFeatureShow(p)
+	case ctl.OpFeatureSet:
+		mm, cmd = m.ctlFeatureSet(p)
+	case ctl.OpFeatureRename:
+		mm, cmd = m.ctlFeatureRename(p)
 	default:
 		p.Fail(fmt.Errorf("unknown operation %q", p.Req.Op))
 	}

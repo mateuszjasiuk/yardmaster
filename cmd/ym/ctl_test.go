@@ -73,6 +73,39 @@ func TestParseCtlArgs(t *testing.T) {
 	}
 }
 
+func TestParseCtlArgsFeatureSetAndRename(t *testing.T) {
+	req, _, err := parseCtlArgs([]string{"feature", "set", "r/f", "--linear-project", "TOIL", "--notes", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := req.Change
+	if req.Op != ctl.OpFeatureSet || change == nil || *change.LinearProject != "TOIL" || change.Notes == nil || *change.Notes != "" || change.GitHubIssue != nil {
+		t.Fatalf("set: %+v change=%+v", req, change)
+	}
+
+	req, _, err = parseCtlArgs([]string{"feature", "new", "r", "f", "--manager", "r/m", "--github-issue", "#12"})
+	if err != nil || req.Change == nil || *req.Change.GitHubIssue != 12 {
+		t.Fatalf("new with an issue: %+v %v", req, err)
+	}
+
+	req, _, err = parseCtlArgs([]string{"feature", "rename", "r/f", "toil-v1"})
+	if err != nil || req.Op != ctl.OpFeatureRename || req.Feature != "r/f" || req.NewName != "toil-v1" {
+		t.Fatalf("rename: %+v %v", req, err)
+	}
+
+	refused := [][]string{
+		{"feature", "set", "r/f"},
+		{"feature", "set", "r/f", "--github-issue", "twelve"},
+		{"feature", "rename", "r/f", "r/g"},
+		{"list", "--linear-project", "TOIL"},
+	}
+	for _, args := range refused {
+		if _, _, err := parseCtlArgs(args); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}
+
 func TestParseCtlArgsStage(t *testing.T) {
 	t.Setenv("YM_AGENT", "tok")
 	cases := []struct {
@@ -195,8 +228,8 @@ func TestFormatWorktreeShowsGhStack(t *testing.T) {
 }
 
 func TestFormatFeatureAndMembership(t *testing.T) {
-	line := formatFeature(ctl.FeatureInfo{Key: "r/f", Worktrees: []string{"r/a", "r/b"}, Stacks: []string{"#4"}, Notes: "~/n"})
-	if want := "r/f  manager=(gone)  worktrees=r/a,r/b  stacks=#4  notes=~/n"; line != want {
+	line := formatFeature(ctl.FeatureInfo{Key: "r/f", Worktrees: []string{"r/a", "r/b"}, Stacks: []string{"#4"}, Notes: "~/n", LinearProject: "TOIL"})
+	if want := `r/f  manager=(gone)  worktrees=r/a,r/b  stacks=#4  notes=~/n  linear="TOIL"`; line != want {
 		t.Fatalf("got  %q\nwant %q", line, want)
 	}
 

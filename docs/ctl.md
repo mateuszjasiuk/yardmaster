@@ -120,7 +120,16 @@ ym ctl feature list                   # manager, worktrees and gh stacks of ever
 ym ctl list --feature myrepo/abc-100
 ym ctl feature show myrepo/abc-100    # its sessions and the open questions in its notes
 ym ctl feature drop myrepo/abc-100    # forget it; the worktrees stay
+ym ctl feature set myrepo/abc-100 --linear-project TOIL   # where its issues are tracked
+ym ctl feature set myrepo/abc-100 --github-issue 12       # or: issue #12's sub-issues
+ym ctl feature set myrepo/abc-100 --notes ~/notes/abc-100 --timeline ~/notes/abc-100/plan.md
+ym ctl feature rename myrepo/abc-100 abc-v1                # keeps its sessions, notes and links
 ```
+
+A feature has one tracker: a Linear project (by name, needs `[repos.<repo>.linear]` in the config,
+see [config.md](config.md)) or a GitHub parent issue, whose sub-issues are its issues. Setting one
+clears the other; `feature new` takes the same flags. ym fetches the issues, and the PRs they link
+to, only for the feature on the overview, and never asks for people (authors, assignees).
 
 `ym ctl list` marks each member with `feature=abc-100`, and the manager with
 `feature=abc-100 manager`. A removed worktree drops out of its feature's list. Features are kept in

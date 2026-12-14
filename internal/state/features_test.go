@@ -66,3 +66,58 @@ func TestFeatureRules(t *testing.T) {
 		t.Fatal("dropping the feature should free its worktrees")
 	}
 }
+
+func TestSetFeatureKeepsOneTracker(t *testing.T) {
+	s := &State{}
+	if err := s.NewFeature("r/toil", "r/coord", ""); err != nil {
+		t.Fatal(err)
+	}
+	project, issue := "TOIL", 12
+
+	if err := s.SetFeature("r/toil", FeatureChange{LinearProject: &project}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFeature("r/toil", FeatureChange{GitHubIssue: &issue}); err != nil {
+		t.Fatal(err)
+	}
+	f := s.Features["r/toil"]
+	if f.GitHubIssue != 12 || f.LinearProject != "" {
+		t.Fatalf("setting a GitHub issue should clear the Linear project: %+v", f)
+	}
+
+	err := s.SetFeature("r/toil", FeatureChange{LinearProject: &project, GitHubIssue: &issue})
+	if err == nil || !strings.Contains(err.Error(), "one tracker") {
+		t.Fatalf("both trackers at once: err = %v", err)
+	}
+	negative := -3
+	if err := s.SetFeature("r/toil", FeatureChange{GitHubIssue: &negative}); err == nil {
+		t.Fatal("a negative issue number should be refused")
+	}
+}
+
+func TestRenameFeatureKeepsEverything(t *testing.T) {
+	s := &State{}
+	if err := s.NewFeature("r/toil", "r/coord", "~/notae/toil"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddToFeature("r/toil", "r/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NewFeature("r/rota", "r/coord2", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RenameFeature("r/toil", "r/rota"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("renaming onto a feature in use: err = %v", err)
+	}
+	if err := s.RenameFeature("r/toil", "r/toil-v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, old := s.Features["r/toil"]; old {
+		t.Fatal("the old key should be gone")
+	}
+	key, ok := s.FeatureOf("r/a")
+	if !ok || key != "r/toil-v1" || s.Features[key].Notes != "~/notae/toil" || s.Features[key].Manager != "r/coord" {
+		t.Fatalf("member's feature = %q %v, feature = %+v", key, ok, s.Features[key])
+	}
+}

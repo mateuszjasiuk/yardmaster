@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
 )
 
 // Op names a request. Each maps to one `ym ctl` subcommand.
@@ -35,6 +36,9 @@ const (
 	OpFeatureList Op = "feature-list"
 	OpFeatureDrop Op = "feature-drop"
 	OpFeatureShow Op = "feature-show"
+	OpFeatureSet  Op = "feature-set"
+	// OpFeatureRename moves Feature to NewName.
+	OpFeatureRename Op = "feature-rename"
 )
 
 // Request is one command for the running ym. Worktree is the "repo/name" key
@@ -74,6 +78,10 @@ type Request struct {
 	// Manager and Notes are for feature-new.
 	Manager string `json:"manager,omitempty"`
 	Notes   string `json:"notes,omitempty"`
+	// Change is what feature-set changes, and the tracker feature-new links.
+	Change *state.FeatureChange `json:"change,omitempty"`
+	// NewName is feature-rename's new name, without the repo.
+	NewName string `json:"new_name,omitempty"`
 }
 
 // Response is the reply to a Request. OK is false when Error is set.
@@ -163,6 +171,12 @@ type FeatureInfo struct {
 	Manager   string   `json:"manager,omitempty"`
 	Notes     string   `json:"notes,omitempty"`
 	Worktrees []string `json:"worktrees,omitempty"`
+	// LinearProject or GitHubIssue is where the feature's issues are tracked.
+	LinearProject string `json:"linear_project,omitempty"`
+	GitHubIssue   int    `json:"github_issue,omitempty"`
+	// Timeline is the Gantt file set with feature set; "" means timeline.md in
+	// the notes.
+	Timeline string `json:"timeline,omitempty"`
 	// Stacks are the gh stacks of the manager and the members, as the bar
 	// names them ("#1369", or the first branch before the stack is submitted).
 	Stacks []string `json:"stacks,omitempty"`
