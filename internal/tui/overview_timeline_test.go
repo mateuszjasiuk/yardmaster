@@ -138,8 +138,8 @@ func TestTimelineBarSplitsPlanAndActual(t *testing.T) {
 	if got := ansi.Strip(split); got != " ▀▀▄" {
 		t.Errorf("plan on top, actual below: %q", got)
 	}
-	both := liveStyle.Background(cFg).Render("▀")
-	if !strings.Contains(split, both) || strings.Count(split, both) != 1 {
-		t.Errorf("only 9 Dec is in both, so only it should have the actual's background: %q", split)
+	both := planStyle.Background(cGreen).Render("▀")
+	if strings.Count(split, both) != 1 || !strings.Contains(split, liveStyle.Render("▄")) {
+		t.Errorf("the plan should be white and the actual green, both on 9 Dec only: %q", split)
 	}
 }
