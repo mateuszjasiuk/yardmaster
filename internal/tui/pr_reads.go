@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -25,14 +24,12 @@ type prMarkedMsg struct {
 // markIssueRowRead marks the selected PR row of feature key read at the PR's
 // head, from the last fetch.
 func (m Model) markIssueRowRead(key string, row issueRow) (tea.Model, tea.Cmd) {
-	numberText, isPR := strings.CutPrefix(row.key, "pr:")
-	number, err := strconv.Atoi(numberText)
-	if !isPR || err != nil {
-		return m, m.flashCmd("m marks a PR read: select a PR line")
+	if row.pr == 0 {
+		return m, m.flashCmd("m marks a PR read: select a PR of this repo")
 	}
-	pr, fetched := m.featureBoards[key].prs[number]
+	pr, fetched := m.featureBoards[key].prs[row.pr]
 	if !fetched {
-		return m, m.flashCmd(fmt.Sprintf("#%d wasn't fetched, so its head isn't known", number))
+		return m, m.flashCmd(fmt.Sprintf("#%d wasn't fetched, so its head isn't known", row.pr))
 	}
 
 	repoName, _, _ := strings.Cut(key, "/")

@@ -27,13 +27,16 @@ const (
 var overviewViewNames = []string{"Sessions", "Issues", "Timeline"}
 
 // issueRow is one line of the Issues view. A row with a key can be selected:
-// an issue ("issue:SCH-1106") or a PR ("pr:3083"). url is what o opens, and
-// branches are where enter looks for a session.
+// an issue ("issue:SCH-1106") or a PR. A PR's key names the issue it is under
+// ("pr:SCH-1106:3083", "pr:other:3090"), since one PR can sit under two
+// issues. url is what o opens, branches are where enter looks for a session,
+// and pr is the PR's number in the feature's repo, for m (0 on other rows).
 type issueRow struct {
 	key      string
 	text     string
 	url      string
 	branches []string
+	pr       int
 }
 
 // featureIssues is the shown feature's issues and PRs as `feature show`
@@ -154,14 +157,14 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 					rows = append(rows, otherRepoPRLine(ref))
 					continue
 				}
-				rows = append(rows, prLine(ref.Number, prs, reads[ref.Number], "", w))
+				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], "", w))
 			}
 		}
 	}
 	if len(issues.OtherPRs) > 0 {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + headerStyle.Render("Other PRs") + countStyle.Render(" · the feature's branches, on no issue")})
 		for _, number := range issues.OtherPRs {
-			rows = append(rows, prLine(number, prs, reads[number], prs[number].Title, w))
+			rows = append(rows, prLine("pr:other", number, prs, reads[number], prs[number].Title, w))
 		}
 	}
 
@@ -232,14 +235,15 @@ func issueLine(issue tracker.Issue, prs map[int]tracker.PR, idWidth, w int) issu
 	return issueRow{key: "issue:" + issue.ID, text: text, url: issue.URL, branches: branches}
 }
 
-// prLine is one PR under its issue: "#3083  draft · +410/−22 · 2/5 files
+// prLine is one PR under its issue (keyPrefix "pr:SCH-1106"): "#3083  draft · +410/−22 · 2/5 files
 // viewed · read 11 Dec · nothing new", and title after it for the other PRs.
 // A PR not fetched (another repo, or not yet) shows its number only.
-func prLine(number int, prs map[int]tracker.PR, read, title string, w int) issueRow {
+func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, title string, w int) issueRow {
+	key := keyPrefix + ":" + strconv.Itoa(number)
 	label := fmt.Sprintf("    #%d", number)
 	pr, fetched := prs[number]
 	if !fetched {
-		return issueRow{key: "pr:" + strconv.Itoa(number), text: dimStyle.Render(label)}
+		return issueRow{key: key, text: dimStyle.Render(label)}
 	}
 
 	summary := pr.Summary() + " · " + read
@@ -249,7 +253,7 @@ func prLine(number int, prs map[int]tracker.PR, read, title string, w int) issue
 		text += "  " + nameStyle.Render(truncateTo(title, room))
 	}
 
-	return issueRow{key: "pr:" + strconv.Itoa(number), text: text, url: pr.URL, branches: []string{pr.Branch}}
+	return issueRow{key: key, text: text, url: pr.URL, branches: []string{pr.Branch}, pr: number}
 }
 
 // otherRepoPRLine is a PR in a repo other than the feature's: ym doesn't

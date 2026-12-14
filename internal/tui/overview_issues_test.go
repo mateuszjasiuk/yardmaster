@@ -71,14 +71,14 @@ func TestIssuesViewMovesOverRowsAndOpensTheSession(t *testing.T) {
 
 	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	m = mm.(Model)
-	if m.overviewIssueSelected != "pr:11" {
+	if m.overviewIssueSelected != "pr:SCH-1:11" {
 		t.Fatalf("j from SCH-1 should select its PR, got %q", m.overviewIssueSelected)
 	}
-	for range 5 {
+	for range 6 {
 		mm, _ = m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
 		m = mm.(Model)
 	}
-	if m.overviewIssueSelected != "pr:12" {
+	if m.overviewIssueSelected != "pr:other:12" {
 		t.Fatalf("j should stop on the last row, got %q", m.overviewIssueSelected)
 	}
 
@@ -131,7 +131,7 @@ func TestMarkingAPRReadShowsWhatCameAfter(t *testing.T) {
 	pr.Commits = []tracker.Commit{{SHA: "abc", Authored: authored}}
 	entry.prs[11] = pr
 	m.featureBoards["r/f"] = entry
-	m.overviewIssueSelected = "pr:11"
+	m.overviewIssueSelected = "pr:SCH-1:11"
 
 	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'm', Text: "m"})
 	m = mm.(Model)
@@ -170,5 +170,19 @@ func TestReadMarkAtTakesAShortSHA(t *testing.T) {
 	}
 	if _, err := readMarkAt(pr, "zzz"); err == nil {
 		t.Fatal("a SHA the PR doesn't have should be refused")
+	}
+}
+
+func TestTheCursorPassesAPRUnderTwoIssues(t *testing.T) {
+	m := issuesModel(t)
+	entry := m.featureBoards["r/f"]
+	entry.board.Issues[0].PRs = []tracker.PRRef{{Repo: "o/r", Number: 11}}
+	m.featureBoards["r/f"] = entry
+	m.overviewIssueSelected = "issue:SCH-2"
+
+	mm, _ := m.handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	mm, _ = mm.(Model).handleOverviewKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if got := mm.(Model).overviewIssueSelected; got != "pr:other:12" {
+		t.Fatalf("j twice from SCH-2 should pass its #11 and reach the other PRs, got %q", got)
 	}
 }
