@@ -23,6 +23,10 @@ func TestCtlFeatureSetAndRename(t *testing.T) {
 		t.Fatal("a new tracker should forget the old fetch")
 	}
 
+	if _, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureSet, Feature: "r/f"}); resp.OK {
+		t.Fatal("a feature-set request without a change should be refused")
+	}
+
 	m.overviewPick = "r/f"
 	m, resp = ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureRename, Feature: "r/f", NewName: "toil"})
 	if !resp.OK || m.state.Features["r/toil"] == nil || m.overviewPick != "r/toil" {

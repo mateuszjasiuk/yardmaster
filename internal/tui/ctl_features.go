@@ -108,6 +108,10 @@ func (m Model) ctlFeatureDrop(p *ctl.Pending) (tea.Model, tea.Cmd) {
 // ctlFeatureSet changes a feature's notes folder, tracker or timeline. A new
 // tracker forgets what was fetched for the old one.
 func (m Model) ctlFeatureSet(p *ctl.Pending) (tea.Model, tea.Cmd) {
+	if p.Req.Change == nil {
+		p.Fail(fmt.Errorf("feature set needs something to change (--notes, --linear-project, --github-issue, --timeline)"))
+		return m, nil
+	}
 	if err := m.state.SetFeature(p.Req.Feature, *p.Req.Change); err != nil {
 		p.Fail(err)
 		return m, nil
