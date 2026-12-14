@@ -4,9 +4,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 func TestParseCtlArgs(t *testing.T) {
@@ -69,6 +71,55 @@ func TestParseCtlArgs(t *testing.T) {
 		}
 		if got != tc.want || asJSON != tc.json {
 			t.Errorf("%v: got %+v json=%v, want %+v json=%v", tc.args, got, asJSON, tc.want, tc.json)
+		}
+	}
+}
+
+func TestParseCtlArgsFeatureSetAndRename(t *testing.T) {
+	req, _, err := parseCtlArgs([]string{"feature", "set", "r/f", "--linear-project", "TOIL", "--notes", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := req.Change
+	if req.Op != ctl.OpFeatureSet || change == nil || *change.LinearProject != "TOIL" || change.Notes == nil || *change.Notes != "" || change.GitHubIssue != nil {
+		t.Fatalf("set: %+v change=%+v", req, change)
+	}
+
+	req, _, err = parseCtlArgs([]string{"feature", "new", "r", "f", "--manager", "r/m", "--github-issue", "#12"})
+	if err != nil || req.Change == nil || *req.Change.GitHubIssue != 12 {
+		t.Fatalf("new with an issue: %+v %v", req, err)
+	}
+
+	req, _, err = parseCtlArgs([]string{"feature", "rename", "r/f", "toil-v1"})
+	if err != nil || req.Op != ctl.OpFeatureRename || req.Feature != "r/f" || req.NewName != "toil-v1" {
+		t.Fatalf("rename: %+v %v", req, err)
+	}
+
+	refused := [][]string{
+		{"feature", "set", "r/f"},
+		{"feature", "set", "r/f", "--github-issue", "twelve"},
+		{"feature", "rename", "r/f", "r/g"},
+		{"list", "--linear-project", "TOIL"},
+	}
+	for _, args := range refused {
+		if _, _, err := parseCtlArgs(args); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}
+
+func TestParseCtlArgsPR(t *testing.T) {
+	req, _, err := parseCtlArgs([]string{"pr", "read", "allgravy", "#3083", "--sha", "abc123"})
+	if err != nil || req.Op != ctl.OpPRRead || req.Repo != "allgravy" || req.Number != 3083 || req.SHA != "abc123" {
+		t.Fatalf("read: %+v %v", req, err)
+	}
+	req, _, err = parseCtlArgs([]string{"pr", "unread", "allgravy", "3083"})
+	if err != nil || req.Op != ctl.OpPRUnread || req.Number != 3083 {
+		t.Fatalf("unread: %+v %v", req, err)
+	}
+	for _, args := range [][]string{{"pr", "read", "allgravy"}, {"pr", "skim", "r", "1"}, {"pr", "read", "r", "x"}, {"pr", "unread", "r", "1", "--sha", "a"}} {
+		if _, _, err := parseCtlArgs(args); err == nil {
+			t.Errorf("%v: expected an error", args)
 		}
 	}
 }
@@ -195,8 +246,8 @@ func TestFormatWorktreeShowsGhStack(t *testing.T) {
 }
 
 func TestFormatFeatureAndMembership(t *testing.T) {
-	line := formatFeature(ctl.FeatureInfo{Key: "r/f", Worktrees: []string{"r/a", "r/b"}, Stacks: []string{"#4"}, Notes: "~/n"})
-	if want := "r/f  manager=(gone)  worktrees=r/a,r/b  stacks=#4  notes=~/n"; line != want {
+	line := formatFeature(ctl.FeatureInfo{Key: "r/f", Worktrees: []string{"r/a", "r/b"}, Stacks: []string{"#4"}, Notes: "~/n", LinearProject: "TOIL"})
+	if want := `r/f  manager=(gone)  worktrees=r/a,r/b  stacks=#4  notes=~/n  linear="TOIL"`; line != want {
 		t.Fatalf("got  %q\nwant %q", line, want)
 	}
 
@@ -222,6 +273,7 @@ func TestFormatOverview(t *testing.T) {
 		"sessions (1 waiting for you):\n" +
 		"  ! r/a  open  Claude:Ditto [ready]\n" +
 		"    r/lead  open  Claude:Ekans=busy\n" +
+		"issues: no tracker (feature set --linear-project or --github-issue) and no PRs\n" +
 		"open questions (1, in decisions.md):\n" +
 		"  12: R14: ask Tali\n"
 	if got != want {
@@ -254,5 +306,36 @@ func TestFormatWorktreeShowsThePR(t *testing.T) {
 
 	if got := formatWorktree(ctl.WorktreeInfo{Key: "r/a"}); strings.Contains(got, "pr=") {
 		t.Errorf("no PR should print no pr= field: %q", got)
+	}
+}
+
+func TestFormatIssues(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	issues := ctl.FeatureIssues{
+		Tracker:  `Linear "TOIL"`,
+		Repo:     "o/r",
+		IssuesAt: now.Add(-3 * time.Minute),
+		PRsAt:    now.Add(-10 * time.Second),
+		Groups: []tracker.Group{{Milestone: "V1", Issues: []tracker.Issue{
+			{ID: "SCH-1106", Status: "In Review", Title: "api TOIL module", PRs: []tracker.PRRef{{Repo: "o/r", Number: 3083}, {Repo: "x/y", Number: 5}}},
+		}}},
+		PRs:        []tracker.PR{{Number: 3083, State: "OPEN", Draft: true, Additions: 410, Deletions: 22}, {Number: 3090, State: "OPEN", Title: "side fix"}},
+		OtherPRs:   []int{3090},
+		PRsProblem: "offline: no network",
+		Reads: []ctl.PRRead{{Number: 3083, SHA: "abc", At: time.Date(2026, 12, 11, 15, 0, 0, 0, time.Local),
+			Since: tracker.Since{Commits: 2, Additions: 14, Deletions: 3}}},
+	}
+
+	want := `issues (Linear "TOIL"; issues fetched 3 min ago, PRs just now):
+  failed: offline: no network
+  V1
+    SCH-1106  In Review  api TOIL module
+      #3083  draft · +410/−22 · read 11 Dec · 2 commits +14/−3 since
+      #5 in x/y (not fetched)
+  other PRs (the feature's branches, on no issue)
+    #3090  open · +0/−0 · not read  side fix
+`
+	if got := formatIssues(issues, now); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

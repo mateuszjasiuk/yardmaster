@@ -5,10 +5,14 @@
 package ctl
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 // Op names a request. Each maps to one `ym ctl` subcommand.
@@ -35,6 +39,13 @@ const (
 	OpFeatureList Op = "feature-list"
 	OpFeatureDrop Op = "feature-drop"
 	OpFeatureShow Op = "feature-show"
+	OpFeatureSet  Op = "feature-set"
+	// OpFeatureRename moves Feature to NewName.
+	OpFeatureRename Op = "feature-rename"
+	// OpPRRead marks PR Number in Repo read at SHA (its head when empty);
+	// OpPRUnread forgets the mark.
+	OpPRRead   Op = "pr-read"
+	OpPRUnread Op = "pr-unread"
 )
 
 // Request is one command for the running ym. Worktree is the "repo/name" key
@@ -74,6 +85,13 @@ type Request struct {
 	// Manager and Notes are for feature-new.
 	Manager string `json:"manager,omitempty"`
 	Notes   string `json:"notes,omitempty"`
+	// Change is what feature-set changes, and the tracker feature-new links.
+	Change *state.FeatureChange `json:"change,omitempty"`
+	// NewName is feature-rename's new name, without the repo.
+	NewName string `json:"new_name,omitempty"`
+	// Number and SHA are for pr-read and pr-unread.
+	Number int    `json:"number,omitempty"`
+	SHA    string `json:"sha,omitempty"`
 }
 
 // Response is the reply to a Request. OK is false when Error is set.
@@ -102,6 +120,71 @@ type FeatureOverview struct {
 	// error reading it. Empty with no questions means nothing is open.
 	Questions    []questions.Question `json:"questions,omitempty"`
 	NotesProblem string               `json:"notes_problem,omitempty"`
+	// Issues are the feature's tracked issues and PRs from ym's last fetch.
+	Issues FeatureIssues `json:"issues"`
+}
+
+// FeatureIssues is what ym last fetched for a feature: its issues by milestone
+// and its PRs. Tracker is `Linear "TOIL"` or "GitHub #12", "" without one.
+// OtherPRs are the PRs of the feature's branches that no issue links to.
+// The problems say why a fetch failed; the data is then the last good one.
+type FeatureIssues struct {
+	Tracker string `json:"tracker,omitempty"`
+	// Repo is the feature's repo on GitHub ("owner/name"), whose PRs are
+	// fetched; an issue's PR in another repo shows its number only.
+	Repo          string          `json:"repo,omitempty"`
+	Groups        []tracker.Group `json:"groups,omitempty"`
+	PRs           []tracker.PR    `json:"prs,omitempty"`
+	OtherPRs      []int           `json:"other_prs,omitempty"`
+	IssuesAt      time.Time       `json:"issues_at"`
+	PRsAt         time.Time       `json:"prs_at"`
+	IssuesProblem string          `json:"issues_problem,omitempty"`
+	PRsProblem    string          `json:"prs_problem,omitempty"`
+	Loading       bool            `json:"loading,omitempty"`
+	// Reads are the user's read marks on these PRs.
+	Reads []PRRead `json:"reads,omitempty"`
+}
+
+// PRRead is the user's read mark on one PR: the commit read up to, when it
+// was marked, and what came into the PR after it.
+type PRRead struct {
+	Number int           `json:"number"`
+	SHA    string        `json:"sha"`
+	At     time.Time     `json:"at"`
+	Since  tracker.Since `json:"since"`
+}
+
+// InOtherRepo reports whether ref is a PR outside the feature's repo, which
+// ym doesn't fetch. Before the first fetch the repo isn't known: no.
+func (issues FeatureIssues) InOtherRepo(ref tracker.PRRef) bool {
+	return issues.Repo != "" && ref.Repo != issues.Repo
+}
+
+// ReadText is the mark in a few words: "read 11 Dec · 2 commits +14/−3
+// since", "read 11 Dec · nothing new", or "not read" without a mark.
+func ReadText(read *PRRead) string {
+	if read == nil {
+		return "not read"
+	}
+	text := "read " + read.At.Local().Format("2 Jan")
+	since := read.Since
+	if since.Commits == 0 && !since.AtLeast {
+		return text + " · nothing new"
+	}
+	count := pluralCommits(since.Commits)
+	if since.AtLeast {
+		count = "at least " + count
+	}
+
+	return fmt.Sprintf("%s · %s +%d/−%d since", text, count, since.Additions, since.Deletions)
+}
+
+func pluralCommits(count int) string {
+	if count == 1 {
+		return "1 commit"
+	}
+
+	return fmt.Sprintf("%d commits", count)
 }
 
 // WorktreeInfo is one worktree as the deck sees it, plus its hosted agents.
@@ -163,6 +246,12 @@ type FeatureInfo struct {
 	Manager   string   `json:"manager,omitempty"`
 	Notes     string   `json:"notes,omitempty"`
 	Worktrees []string `json:"worktrees,omitempty"`
+	// LinearProject or GitHubIssue is where the feature's issues are tracked.
+	LinearProject string `json:"linear_project,omitempty"`
+	GitHubIssue   int    `json:"github_issue,omitempty"`
+	// Timeline is the Gantt file set with feature set; "" means timeline.md in
+	// the notes.
+	Timeline string `json:"timeline,omitempty"`
 	// Stacks are the gh stacks of the manager and the members, as the bar
 	// names them ("#1369", or the first branch before the stack is submitted).
 	Stacks []string `json:"stacks,omitempty"`
@@ -230,4 +319,21 @@ type FileStat struct {
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Deleted int    `json:"deleted"`
+}
+
+// Ago is how long ago at was, for the age of fetched data: "never", "just
+// now", "3 min ago", "2 h ago".
+func Ago(at, now time.Time) string {
+	if at.IsZero() {
+		return "never"
+	}
+	age := now.Sub(at)
+	switch {
+	case age < time.Minute:
+		return "just now"
+	case age < time.Hour:
+		return fmt.Sprintf("%d min ago", int(age.Minutes()))
+	}
+
+	return fmt.Sprintf("%d h ago", int(age.Hours()))
 }

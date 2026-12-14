@@ -7,11 +7,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
+	"github.com/mateuszjasiuk/yardmaster/internal/state"
+	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
 const ctlUsage = `usage: ym ctl <command> [flags]
@@ -126,6 +129,7 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	var text *string
 	readStdin := false
 	worktreeFlag := ""
+	notesGiven := false
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		next := func(flag string) (string, error) {
@@ -171,6 +175,33 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 			}
 		case "--notes":
 			if req.Notes, err = next(a); err != nil {
+				return req, false, err
+			}
+			notesGiven = true
+		case "--linear-project":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			featureChange(&req).LinearProject = &v
+		case "--github-issue":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			issue, err := strconv.Atoi(strings.TrimPrefix(v, "#"))
+			if err != nil || issue < 0 {
+				return req, false, fmt.Errorf("--github-issue wants an issue number, got %q", v)
+			}
+			featureChange(&req).GitHubIssue = &issue
+		case "--timeline":
+			v, err := next(a)
+			if err != nil {
+				return req, false, err
+			}
+			featureChange(&req).Timeline = &v
+		case "--sha":
+			if req.SHA, err = next(a); err != nil {
 				return req, false, err
 			}
 		case "--prompt":
@@ -250,7 +281,15 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 		if err := parseSessionTextArgs(&req, ctl.Op(cmd), worktreeFlag, textArg(text, positional)); err != nil {
 			return req, false, err
 		}
+	case "pr":
+		if err := parsePRArgs(&req, positional); err != nil {
+			return req, false, err
+		}
 	case "feature":
+		// feature set changes the notes only when --notes is given, also to "".
+		if notesGiven && len(positional) > 0 && positional[0] == "set" {
+			featureChange(&req).Notes = &req.Notes
+		}
 		if err := parseFeatureArgs(&req, positional); err != nil {
 			return req, false, err
 		}
@@ -259,6 +298,12 @@ func parseCtlArgs(args []string) (req ctl.Request, asJSON bool, err error) {
 	}
 	if worktreeFlag != "" && req.Op != ctl.OpStage && req.Op != ctl.OpDescribe {
 		return req, false, fmt.Errorf("--worktree is only for stage and describe")
+	}
+	if req.Change != nil && req.Op != ctl.OpFeatureNew && req.Op != ctl.OpFeatureSet {
+		return req, false, fmt.Errorf("--linear-project, --github-issue and --timeline are only for feature new and feature set")
+	}
+	if req.SHA != "" && req.Op != ctl.OpPRRead {
+		return req, false, fmt.Errorf("--sha is only for pr read")
 	}
 	if req.Model != "" && req.Op != ctl.OpSpawn {
 		return req, false, fmt.Errorf("--model is only for spawn")
@@ -300,10 +345,39 @@ func textArg(text *string, rest []string) string {
 	return strings.Join(rest, " ")
 }
 
+// parsePRArgs fills req for `ym ctl pr read|unread <repo> <number>`.
+func parsePRArgs(req *ctl.Request, positional []string) error {
+	if len(positional) != 3 || positional[0] != "read" && positional[0] != "unread" {
+		return fmt.Errorf("pr takes read or unread, a repo and a PR number")
+	}
+	number, err := strconv.Atoi(strings.TrimPrefix(positional[2], "#"))
+	if err != nil || number <= 0 {
+		return fmt.Errorf("%q is not a PR number", positional[2])
+	}
+
+	req.Op = ctl.OpPRRead
+	if positional[0] == "unread" {
+		req.Op = ctl.OpPRUnread
+	}
+	req.Repo, req.Number = positional[1], number
+
+	return nil
+}
+
+// featureChange is req's feature change, made on the first flag that sets
+// part of it.
+func featureChange(req *ctl.Request) *state.FeatureChange {
+	if req.Change == nil {
+		req.Change = &state.FeatureChange{}
+	}
+
+	return req.Change
+}
+
 // parseFeatureArgs fills req for `ym ctl feature <sub> …`.
 func parseFeatureArgs(req *ctl.Request, positional []string) error {
 	if len(positional) == 0 {
-		return fmt.Errorf("feature takes new, add, list, show or drop")
+		return fmt.Errorf("feature takes new, add, set, rename, list, show or drop")
 	}
 	sub, args := positional[0], positional[1:]
 
@@ -320,6 +394,18 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 			return fmt.Errorf("feature add takes a feature and a worktree")
 		}
 		req.Feature, req.Worktree = args[0], args[1]
+	case "set":
+		req.Op = ctl.OpFeatureSet
+		if len(args) != 1 || req.Change == nil {
+			return fmt.Errorf("feature set takes a feature and at least one of --notes, --linear-project, --github-issue, --timeline")
+		}
+		req.Feature = args[0]
+	case "rename":
+		req.Op = ctl.OpFeatureRename
+		if len(args) != 2 || strings.Contains(args[1], "/") {
+			return fmt.Errorf("feature rename takes a feature and its new name (without the repo)")
+		}
+		req.Feature, req.NewName = args[0], args[1]
 	case "list":
 		req.Op = ctl.OpFeatureList
 	case "show":
@@ -335,7 +421,7 @@ func parseFeatureArgs(req *ctl.Request, positional []string) error {
 		}
 		req.Feature = args[0]
 	default:
-		return fmt.Errorf("unknown feature command %q (new, add, list, show or drop)", sub)
+		return fmt.Errorf("unknown feature command %q (new, add, set, rename, list, show or drop)", sub)
 	}
 	return nil
 }
@@ -486,6 +572,15 @@ func formatFeature(f ctl.FeatureInfo) string {
 	if f.Notes != "" {
 		b.WriteString("  notes=" + f.Notes)
 	}
+	if f.LinearProject != "" {
+		b.WriteString("  linear=" + strconv.Quote(f.LinearProject))
+	}
+	if f.GitHubIssue != 0 {
+		b.WriteString("  issue=#" + strconv.Itoa(f.GitHubIssue))
+	}
+	if f.Timeline != "" {
+		b.WriteString("  timeline=" + f.Timeline)
+	}
 	return b.String()
 }
 
@@ -511,6 +606,8 @@ func formatOverview(overview ctl.FeatureOverview) string {
 		b.WriteString("  " + mark + formatWorktree(session) + "\n")
 	}
 
+	b.WriteString(formatIssues(overview.Issues, time.Now()))
+
 	switch {
 	case overview.NotesProblem != "":
 		b.WriteString("open questions: " + overview.NotesProblem + "\n")
@@ -524,6 +621,72 @@ func formatOverview(overview ctl.FeatureOverview) string {
 	}
 
 	return b.String()
+}
+
+// formatIssues renders a feature's issues for `feature show`: where they come
+// from and how old they are, then per milestone each issue with its PRs, then
+// the PRs no issue links to.
+func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
+	var b strings.Builder
+	nothing := issues.Tracker == "" && len(issues.PRs) == 0 && issues.IssuesProblem == "" && issues.PRsProblem == "" && !issues.Loading
+	if nothing {
+		return "issues: no tracker (feature set --linear-project or --github-issue) and no PRs\n"
+	}
+	source := issues.Tracker
+	if source == "" {
+		source = "no tracker"
+	}
+	fmt.Fprintf(&b, "issues (%s; issues fetched %s, PRs %s", source, ctl.Ago(issues.IssuesAt, now), ctl.Ago(issues.PRsAt, now))
+	if issues.Loading {
+		b.WriteString("; still fetching")
+	}
+	b.WriteString("):\n")
+	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem} {
+		if problem != "" {
+			b.WriteString("  failed: " + problem + "\n")
+		}
+	}
+
+	prs := map[int]tracker.PR{}
+	for _, pr := range issues.PRs {
+		prs[pr.Number] = pr
+	}
+	reads := map[int]*ctl.PRRead{}
+	for _, read := range issues.Reads {
+		reads[read.Number] = &read
+	}
+	for _, group := range issues.Groups {
+		b.WriteString("  " + group.Name() + "\n")
+		for _, issue := range group.Issues {
+			fmt.Fprintf(&b, "    %s  %s  %s\n", issue.ID, issue.Status, issue.Title)
+			for _, ref := range issue.PRs {
+				if issues.InOtherRepo(ref) {
+					fmt.Fprintf(&b, "      #%d in %s (not fetched)\n", ref.Number, ref.Repo)
+					continue
+				}
+				b.WriteString("      " + formatPR(ref.Number, prs, reads) + "\n")
+			}
+		}
+	}
+	if len(issues.OtherPRs) > 0 {
+		b.WriteString("  other PRs (the feature's branches, on no issue)\n")
+		for _, number := range issues.OtherPRs {
+			b.WriteString("    " + formatPR(number, prs, reads) + "  " + prs[number].Title + "\n")
+		}
+	}
+
+	return b.String()
+}
+
+// formatPR is "#3083  draft · +410/−22 · 2/5 files viewed · not read", or
+// the number alone for a PR that wasn't fetched.
+func formatPR(number int, prs map[int]tracker.PR, reads map[int]*ctl.PRRead) string {
+	pr, ok := prs[number]
+	if !ok {
+		return fmt.Sprintf("#%d (not fetched)", number)
+	}
+
+	return fmt.Sprintf("#%d  %s · %s", number, pr.Summary(), ctl.ReadText(reads[number]))
 }
 
 func printFiles(title string, files []ctl.FileStat) {

@@ -118,9 +118,30 @@ ym ctl spawn myrepo abc-101-api --base abc-100 --feature abc-100 --prompt -   # 
 ym ctl feature add myrepo/abc-100 myrepo/some-older-worktree
 ym ctl feature list                   # manager, worktrees and gh stacks of every feature
 ym ctl list --feature myrepo/abc-100
-ym ctl feature show myrepo/abc-100    # its sessions and the open questions in its notes
+ym ctl feature show myrepo/abc-100    # its sessions, issues, PRs and the open questions in its notes
 ym ctl feature drop myrepo/abc-100    # forget it; the worktrees stay
+ym ctl feature set myrepo/abc-100 --linear-project TOIL   # where its issues are tracked
+ym ctl feature set myrepo/abc-100 --github-issue 12       # or: issue #12's sub-issues
+ym ctl feature set myrepo/abc-100 --notes ~/notes/abc-100 --timeline ~/notes/abc-100/plan.md
+ym ctl feature rename myrepo/abc-100 abc-v1                # keeps its sessions, notes and links
 ```
+
+A feature has one tracker: a Linear project (by name, needs `[repos.<repo>.linear]` in the config,
+see [config.md](config.md)) or a GitHub parent issue, whose sub-issues are its issues. Setting one
+clears the other; `feature new` takes the same flags. ym fetches the issues, and the PRs they link
+to, only for the feature on the overview, and never asks for people (authors, assignees).
+
+```sh
+ym ctl pr read allgravy 3083               # you have read #3083 up to its head
+ym ctl pr read allgravy 3083 --sha 7025653 # … up to that commit
+ym ctl pr unread allgravy 3083
+```
+
+A read mark keeps the commit, its authored date and when it was marked, in ym's state on this
+machine. The overview and `feature show` then say what came into the PR since: "read 11 Dec · 2
+commits +14/−3 since". A rebase or a re-sign gives every commit a new SHA but keeps its authored
+date, so after one ym counts the commits authored after the mark. A coordinator marks a PR read
+after the user's tour and grill.
 
 `ym ctl list` marks each member with `feature=abc-100`, and the manager with
 `feature=abc-100 manager`. A removed worktree drops out of its feature's list. Features are kept in

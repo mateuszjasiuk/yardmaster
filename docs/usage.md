@@ -104,6 +104,26 @@ program that exits before it draws anything leaves a red `claude exited before i
   features and `enter` shows one; ym remembers the pick for that worktree only, and `esc` goes
   back to the list. `ctrl+4` needs a terminal that reports it as its own key (the
   kitty keyboard protocol); without it, use `ctrl+space 4`.
+
+  `tab` / `shift+tab` switch between the feature's views: **Sessions** (above), **Issues** and
+  **Timeline**.
+  Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
+  with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
+  review decision, and your read mark ("read 11 Dec · 2 commits +14/−3 since", see
+  [ctl.md](ctl.md)). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  select an issue or a PR, `o` opens it in the browser, `enter` goes to the session working on
+  its branch, and `m` marks the selected PR read at its head. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
+  overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
+  Set where the issues come from with `ym ctl feature set` (see [ctl.md](ctl.md#feature-managers)).
+
+  Timeline draws the plan from a Mermaid Gantt chart: `timeline.md` in the feature's notes folder,
+  or the file set with `ym ctl feature set … --timeline`. One row per task, one column per day
+  (weekends left out when the chart says `excludes weekends`), sections as in the chart, a `◆` for
+  a milestone and `┊` for today. A bar whose label starts with a ticket id takes its colour from
+  that issue's live status (done, in review, in progress); other bars use the chart's own `done`
+  and `active` tags. Work not started on the critical path (`crit`) is red. `↑` / `↓` scroll. The
+  file is read again within 2 s of a change. ym understands `dateFormat YYYY-MM-DD` and tasks with
+  a start date and an end date or a length (`3d`); a task it can't read is named at the top.
 - `ctrl+space 1` returns to the deck. From the deck, `ctrl+space 1` jumps to your most recently
   opened worktree, so it toggles between the deck and your latest work.
 - **Terminal panes:** `alt+v` / `alt+s` split right / below, `alt+z` zooms, `alt+x` closes,

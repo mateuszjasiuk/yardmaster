@@ -38,6 +38,8 @@ type State struct {
 	// Features maps "repo/name" to a feature: its manager and the worktrees
 	// that build it.
 	Features map[string]*Feature `json:"features,omitempty"`
+	// PRReads are the user's PR read marks, by PRReadKey ("allgravy#3083").
+	PRReads map[string]PRRead `json:"pr_reads,omitempty"`
 
 	// Snapshot/Write bookkeeping: seq numbers snapshots as they're taken,
 	// written tracks the newest one flushed, and writeMu serialises flushes so

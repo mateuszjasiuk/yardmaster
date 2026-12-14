@@ -36,10 +36,13 @@ type notesReading struct {
 // overviewTickMsg asks for the next check of the notes.
 type overviewTickMsg struct{}
 
-// overviewNotesMsg carries a reading of the notes folder dir.
+// overviewNotesMsg carries a reading of the notes folder dir, and of the
+// timeline file timelinePath.
 type overviewNotesMsg struct {
-	dir     string
-	reading notesReading
+	dir          string
+	reading      notesReading
+	timelinePath string
+	timeline     timelineReading
 }
 
 // overviewRow is one selectable row of the overview: a session (its worktree's
@@ -54,7 +57,7 @@ type overviewRow struct {
 // It reads files, so it runs off the UI loop.
 func readNotes(dir string, last notesReading) notesReading {
 	if dir == "" {
-		return notesReading{problem: "no notes folder: the feature was started without --notes (feature drop, then feature new … --notes)"}
+		return notesReading{problem: "no notes folder: set one with `ym ctl feature set <repo/name> --notes <folder>`"}
 	}
 	expanded, err := config.ExpandTilde(dir)
 	if err != nil {
@@ -124,9 +127,14 @@ func (m Model) overviewNotesDir() string {
 func (m Model) readOverviewNotesCmd() tea.Cmd {
 	dir := m.overviewNotesDir()
 	last := m.overviewNotes[dir]
+	timelinePath := m.overviewTimelinePath()
+	lastTimeline := m.overviewTimelines[timelinePath]
 
 	return func() tea.Msg {
-		return overviewNotesMsg{dir: dir, reading: readNotes(dir, last)}
+		return overviewNotesMsg{
+			dir: dir, reading: readNotes(dir, last),
+			timelinePath: timelinePath, timeline: readTimeline(timelinePath, lastTimeline),
+		}
 	}
 }
 
@@ -136,8 +144,13 @@ func (m Model) handleOverviewNotes(msg overviewNotesMsg) (tea.Model, tea.Cmd) {
 		m.overviewNotes = map[string]notesReading{}
 	}
 	m.overviewNotes[msg.dir] = msg.reading
+	if m.overviewTimelines == nil {
+		m.overviewTimelines = map[string]timelineReading{}
+	}
+	m.overviewTimelines[msg.timelinePath] = msg.timeline
+	fetch := m.featureFetchCmd(false, false)
 
-	return m, tea.Tick(overviewNotesEvery, func(time.Time) tea.Msg { return overviewTickMsg{} })
+	return m, tea.Batch(fetch, tea.Tick(overviewNotesEvery, func(time.Time) tea.Msg { return overviewTickMsg{} }))
 }
 
 // handleOverviewTick checks the notes again while the overview is on screen.
@@ -162,6 +175,25 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" && m.overviewPicked() != "" {
 		m.overviewPick, m.overviewPickIn = "", ""
 		return m, nil
+	}
+	if feature := m.overviewFeature(); feature != "" {
+		switch msg.String() {
+		case "tab":
+			m.overviewView = (m.overviewView + 1) % overviewViewCount
+			return m, nil
+		case "shift+tab":
+			m.overviewView = (m.overviewView + overviewViewCount - 1) % overviewViewCount
+			return m, nil
+		case "r":
+			fetch := m.featureFetchCmd(false, true)
+			return m, fetch
+		}
+		switch m.overviewView {
+		case overviewIssues:
+			return m.handleIssuesKey(feature, msg.String())
+		case overviewTimeline:
+			return m.handleTimelineKey(msg.String())
+		}
 	}
 	rows := m.overviewRows()
 	if len(rows) == 0 {
@@ -279,13 +311,46 @@ func (m Model) featureSessionCount(key string) int {
 func (m Model) renderOverview(w, h int) string {
 	var lines []string
 	key := m.overviewFeature()
-	if key == "" {
+	switch {
+	case key == "":
 		lines = m.overviewPickLines(w)
-	} else {
+	case m.overviewView == overviewIssues:
+		header := m.overviewViewHeader(key, "")
+		lines = append(header, m.overviewIssuesLines(key, w, h-len(header))...)
+	case m.overviewView == overviewTimeline:
+		header := m.overviewViewHeader(key, m.overviewTimelinePath())
+		lines = append(header, m.overviewTimelineLines(key, w, h-len(header))...)
+	default:
+		// The sessions view starts with an empty line; the tabs take it.
 		lines = m.overviewFeatureLines(key, w, h)
+		lines[0] = m.overviewTabs()
 	}
 
 	return fitLines(lines, w, h)
+}
+
+// overviewViewHeader is the top of the Issues and Timeline views: the tabs,
+// then the feature's name, and detail after it when given.
+func (m Model) overviewViewHeader(key, detail string) []string {
+	name := "  " + headerStyle.Render("⚑ "+m.ctlFeature(key).Name)
+	if detail != "" {
+		name += countStyle.Render(" · " + detail)
+	}
+
+	return []string{m.overviewTabs(), "", name}
+}
+
+// overviewTabs names the views of a feature, the shown one bright.
+func (m Model) overviewTabs() string {
+	names := make([]string, len(overviewViewNames))
+	for view, name := range overviewViewNames {
+		names[view] = dimStyle.Render(name)
+		if view == m.overviewView {
+			names[view] = boldAccent.Render(name)
+		}
+	}
+
+	return "  " + strings.Join(names, dimStyle.Render(" · "))
 }
 
 // overviewPickLines lists the features to pick from, or says there are none.
@@ -336,7 +401,7 @@ func (m Model) overviewFeatureLines(key string, w, h int) []string {
 	}
 
 	lines = append(lines, "", "  "+headerStyle.Render("Open questions")+countStyle.Render(" · "+questions.File))
-	hint := "↑↓ move · enter open the session"
+	hint := "↑↓ move · enter open the session · r fetch now · tab view"
 	if m.overviewPicked() != "" {
 		hint += " · esc back to the list"
 	}
