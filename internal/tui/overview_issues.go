@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +132,11 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 	}
 	rows := m.issuesStatusRows(key, issues, w)
 
+	var sessions []ctl.WorktreeInfo
+	if overview, err := m.featureOverview(key); err == nil {
+		sessions = overview.Sessions
+	}
+
 	idWidth := 0
 	for _, group := range issues.Groups {
 		for _, issue := range group.Issues {
@@ -140,7 +146,7 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 	for _, group := range issues.Groups {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + milestoneHeader(group)})
 		for _, issue := range group.Issues {
-			rows = append(rows, issueLine(issue, prs, idWidth, w))
+			rows = append(rows, issueLine(issue, prs, sessions, idWidth, w))
 			for _, ref := range issue.PRs {
 				if issues.InOtherRepo(ref) {
 					rows = append(rows, otherRepoPRLine(issue.ID, ref))
@@ -203,25 +209,87 @@ func milestoneHeader(group tracker.Group) string {
 const issueStatusW = 12
 
 // issueLine is "SCH-1106  In Review    api TOIL module", the status coloured
-// by its kind.
-func issueLine(issue tracker.Issue, prs map[int]tracker.PR, idWidth, w int) issueRow {
-	status := truncateTo(issue.Status, issueStatusW)
-	titleRoom := max(0, w-3-idWidth-2-issueStatusW-1)
-	title := nameStyle.Render(truncateTo(issue.Title, titleRoom))
-	if issue.Kind == tracker.KindCanceled {
-		title = dimStyle.Render(truncateTo(issue.Title, titleRoom))
-	}
-	text := padLine(nameStyle.Render(issue.ID), idWidth) + "  " +
-		padLine(kindStyle(issue.Kind).Render(status), issueStatusW) + " " + title
-
+// by its kind, and at the right end the session working on it with its stage
+// ("Graveler · review"), so work without a PR shows too.
+func issueLine(issue tracker.Issue, prs map[int]tracker.PR, sessions []ctl.WorktreeInfo, idWidth, w int) issueRow {
 	var branches []string
 	for _, ref := range issue.PRs {
 		if pr, ok := prs[ref.Number]; ok {
 			branches = append(branches, pr.Branch)
 		}
 	}
+	session, found := issueSession(issue, branches, sessions)
+	mark := ""
+	if found {
+		mark = issueSessionMark(session)
+		branches = append(branches, session.Branch)
+	}
+
+	status := truncateTo(issue.Status, issueStatusW)
+	titleRoom := max(0, w-3-idWidth-2-issueStatusW-1)
+	if mark != "" {
+		titleRoom = max(0, titleRoom-lipgloss.Width(mark)-2)
+	}
+	title := nameStyle.Render(truncateTo(issue.Title, titleRoom))
+	if issue.Kind == tracker.KindCanceled {
+		title = dimStyle.Render(truncateTo(issue.Title, titleRoom))
+	}
+	text := padLine(nameStyle.Render(issue.ID), idWidth) + "  " +
+		padLine(kindStyle(issue.Kind).Render(status), issueStatusW) + " " + title
+	text += overviewRight(mark, w-3, lipgloss.Width(text))
 
 	return issueRow{key: "issue:" + issue.ID, text: text, url: issue.URL, branches: branches}
+}
+
+// issueSession is the feature's session working on issue: the one on the
+// issue's suggested branch, else on one of its PRs' branches, else on a
+// branch named after the issue.
+func issueSession(issue tracker.Issue, prBranches []string, sessions []ctl.WorktreeInfo) (ctl.WorktreeInfo, bool) {
+	for _, session := range sessions {
+		if session.Branch != "" && session.Branch == issue.Branch {
+			return session, true
+		}
+	}
+	for _, session := range sessions {
+		if session.Branch != "" && slices.Contains(prBranches, session.Branch) {
+			return session, true
+		}
+	}
+	for _, session := range sessions {
+		if branchNamedAfter(session.Branch, issue.ID) {
+			return session, true
+		}
+	}
+
+	return ctl.WorktreeInfo{}, false
+}
+
+// branchNamedAfter reports whether branch starts with the issue's id, the
+// way branches are usually named: "sch-1102-core-toil" for SCH-1102,
+// "12-oauth-login" for GitHub's #12. A prefix such as "user/" is skipped.
+func branchNamedAfter(branch, issueID string) bool {
+	if branch == "" {
+		return false
+	}
+	name := strings.ToLower(path.Base(branch))
+	id := strings.ToLower(strings.TrimPrefix(issueID, "#"))
+
+	return name == id || strings.HasPrefix(name, id+"-")
+}
+
+// issueSessionMark is the session on an issue's row: its agent's name and
+// stage ("Graveler · review"), or the worktree's name, dim, when no agent
+// runs there.
+func issueSessionMark(session ctl.WorktreeInfo) string {
+	if len(session.Agents) == 0 {
+		return dimStyle.Render(session.Name + " · closed")
+	}
+	agent := activeAgent(session)
+	if agent.Stage == "" {
+		return identityStyle.Render(agent.Label)
+	}
+
+	return identityStyle.Render(agent.Label) + countStyle.Render(" · ") + stageStyle(agent.Stage).Render(agent.Stage)
 }
 
 // prLine is one PR under its issue (keyPrefix "pr:SCH-1106"): "#3083  draft ·

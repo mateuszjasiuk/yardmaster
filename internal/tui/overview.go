@@ -426,12 +426,7 @@ func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
 		return line + overviewRight(pr, w, overviewFixedW+lipgloss.Width(rest))
 	}
 
-	agent := session.Agents[0]
-	for _, candidate := range session.Agents {
-		if candidate.Active {
-			agent = candidate
-		}
-	}
+	agent := activeAgent(session)
 	sign, signStyle := overviewSign(agent)
 	nameStyled := identityStyle
 	if session.WaitsForUser() {
@@ -450,6 +445,19 @@ func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
 		nameStyle.Render(description)
 
 	return line + overviewRight(pr, w, overviewFixedW+lipgloss.Width(description))
+}
+
+// activeAgent is the session's active agent, else its first. The session
+// must have an agent.
+func activeAgent(session ctl.WorktreeInfo) ctl.AgentInfo {
+	agent := session.Agents[0]
+	for _, candidate := range session.Agents {
+		if candidate.Active {
+			agent = candidate
+		}
+	}
+
+	return agent
 }
 
 // overviewSign is an agent's sign on the overview: "!" on a prompt, "✓" for a

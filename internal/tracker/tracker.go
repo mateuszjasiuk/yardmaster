@@ -59,6 +59,9 @@ type Issue struct {
 	Kind      Kind    `json:"kind"`
 	Milestone string  `json:"milestone,omitempty"`
 	PRs       []PRRef `json:"prs,omitempty"`
+	// Branch is the git branch the tracker suggests for the issue
+	// ("sch-1102-core-toil-month-calculation"); "" when it has none.
+	Branch string `json:"branch,omitempty"`
 }
 
 // PRRef is a PR an issue links to. Repo is "owner/name" in lower case.

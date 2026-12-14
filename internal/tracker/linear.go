@@ -34,7 +34,7 @@ const (
 		`projectMilestones(first:50){nodes{name sortOrder}}}}}`
 	linearIssuesQuery = `query($id:String!,$after:String){project(id:$id){issues(first:100,after:$after){` +
 		`pageInfo{hasNextPage endCursor} ` +
-		`nodes{identifier title url state{name type} projectMilestone{name} attachments(first:10){nodes{url}}}}}}`
+		`nodes{identifier title url branchName state{name type} projectMilestone{name} attachments(first:10){nodes{url}}}}}}`
 	// linearIssuePages caps a project at 1,000 issues.
 	linearIssuePages = 10
 )
@@ -247,6 +247,7 @@ type linearIssue struct {
 	Identifier string `json:"identifier"`
 	Title      string `json:"title"`
 	URL        string `json:"url"`
+	BranchName string `json:"branchName"`
 	State      struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
@@ -361,6 +362,7 @@ func linearBoardIssue(issue linearIssue) Issue {
 		ID:     issue.Identifier,
 		Title:  issue.Title,
 		URL:    issue.URL,
+		Branch: issue.BranchName,
 		Status: issue.State.Name,
 		Kind:   linearKind(issue.State.Type, issue.State.Name),
 	}

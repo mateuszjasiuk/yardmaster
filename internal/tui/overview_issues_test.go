@@ -208,3 +208,64 @@ func TestMarkingAnUnfetchedPRSaysItWasntFetched(t *testing.T) {
 		t.Fatalf("another repo's PR row = %+v; want a key per issue and no PR number to mark", row)
 	}
 }
+
+func TestBranchNamedAfterAnIssue(t *testing.T) {
+	cases := []struct {
+		branch, id string
+		want       bool
+	}{
+		{"sch-1102-core-toil-month-calculation", "SCH-1102", true},
+		{"mateusz/sch-1102-core", "SCH-1102", true},
+		{"SCH-1102", "SCH-1102", true},
+		{"12-oauth-login", "#12", true},
+		{"sch-11021-other", "SCH-1102", false},
+		{"toil-coordinator", "SCH-1102", false},
+		{"", "SCH-1102", false},
+	}
+	for _, named := range cases {
+		if got := branchNamedAfter(named.branch, named.id); got != named.want {
+			t.Errorf("branchNamedAfter(%q, %q) = %v, want %v", named.branch, named.id, got, named.want)
+		}
+	}
+}
+
+func TestIssueSessionPrefersTheIssuesOwnBranch(t *testing.T) {
+	issue := tracker.Issue{ID: "SCH-7", Branch: "sch-7-linear-name"}
+	sessions := []ctl.WorktreeInfo{
+		{Name: "named", Branch: "sch-7-other"},
+		{Name: "pr", Branch: "pr-branch"},
+		{Name: "linear", Branch: "sch-7-linear-name"},
+	}
+
+	if got, _ := issueSession(issue, []string{"pr-branch"}, sessions); got.Name != "linear" {
+		t.Errorf("got %q, want the session on Linear's branch", got.Name)
+	}
+	issue.Branch = ""
+	if got, _ := issueSession(issue, []string{"pr-branch"}, sessions); got.Name != "pr" {
+		t.Errorf("got %q, want the session on the PR's branch", got.Name)
+	}
+	if got, _ := issueSession(issue, nil, sessions); got.Name != "named" {
+		t.Errorf("got %q, want the session on a branch named after the issue", got.Name)
+	}
+	if _, found := issueSession(tracker.Issue{ID: "SCH-8"}, nil, sessions); found {
+		t.Error("no session works on SCH-8")
+	}
+}
+
+func TestIssueRowShowsItsSessionWithoutAPR(t *testing.T) {
+	m := issuesModel(t)
+	entry := m.featureBoards["r/f"]
+	entry.board.Issues[0].Branch = "a"
+	entry.board.Issues[0].PRs = nil
+	m.featureBoards["r/f"] = entry
+
+	var sch2 string
+	for _, line := range strings.Split(plainOverview(m), "\n") {
+		if strings.Contains(line, "SCH-2 ") {
+			sch2 = line
+		}
+	}
+	if !strings.Contains(sch2, "a · closed") {
+		t.Errorf("SCH-2 is on worktree a's branch, so its row should name it: %q", sch2)
+	}
+}

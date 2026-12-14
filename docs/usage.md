@@ -114,7 +114,10 @@ program that exits before it draws anything leaves a red `claude exited before i
   Issues lists the feature's tracked issues by milestone (in progress first, canceled last), each
   with its status and, under it, its PRs: state, size, files you ticked "Viewed" on GitHub, and a
   review decision, and your read mark ("read 11 Dec · 2 commits +14/−3 since", see
-  [ctl.md](ctl.md)). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  [ctl.md](ctl.md)). At the right end of an issue's row is the feature's session working on it, with its stage
+  ("Graveler · review"), also before it has a PR: the session on the branch Linear suggests for
+  the issue, else on one of its PRs' branches, else on a branch named after the issue
+  (`sch-1102-…`, `12-…`). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
   select an issue or a PR, `o` opens it in the browser, `enter` goes to the session working on
   its branch, and `m` marks the selected PR read at its head. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
   overview is on screen (and at once when you open it after more than a minute); `r` fetches now.
