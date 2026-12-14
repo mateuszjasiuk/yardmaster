@@ -101,6 +101,9 @@ func (m Model) ctlFeatureDrop(p *ctl.Pending) (tea.Model, tea.Cmd) {
 		p.Fail(err)
 		return m, nil
 	}
+	// A fetch still running is dropped when it answers, so its loading entry
+	// goes now; a feature made again under this name starts clean.
+	delete(m.featureBoards, p.Req.Feature)
 	p.Reply(ctl.Response{OK: true, Message: "dropped feature " + p.Req.Feature + "; its worktrees are unchanged"})
 	return m, m.writeStateCmd()
 }

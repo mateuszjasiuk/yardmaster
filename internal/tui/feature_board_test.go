@@ -108,3 +108,13 @@ func TestAnAnswerForAnOldTrackerIsDropped(t *testing.T) {
 		t.Fatalf("Rota's own answer should be kept, got %v", got)
 	}
 }
+
+func TestDroppingAFeatureForgetsItsFetch(t *testing.T) {
+	m := featureModel(t)
+	m.featureBoards = map[string]featureBoard{"r/f": {loading: true}}
+
+	m, resp := ctlDo(t, m, ctl.Request{Op: ctl.OpFeatureDrop, Feature: "r/f"})
+	if _, kept := m.featureBoards["r/f"]; !resp.OK || kept {
+		t.Fatal("a dropped feature's fetch would block a feature made again under its name")
+	}
+}
