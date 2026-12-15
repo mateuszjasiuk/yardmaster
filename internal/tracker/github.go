@@ -304,7 +304,7 @@ const prFilesFilter = `.[] | "\(.status)\t\(.sha)\t\(.filename)"`
 // PRFiles fetches the files PR number of dir's repo changes, with their
 // content ids at its head. GitHub lists at most 3,000 files of a PR.
 func PRFiles(dir string, number int) ([]PRFile, error) {
-	out, err := stack.RepoREST(dir, fmt.Sprintf("pulls/%d/files", number), prFilesFilter)
+	out, err := stack.RepoREST(dir, fmt.Sprintf("pulls/%d/files?per_page=100", number), prFilesFilter)
 	if err != nil {
 		return nil, err
 	}

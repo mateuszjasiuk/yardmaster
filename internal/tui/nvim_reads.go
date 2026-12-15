@@ -2,6 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/review"
@@ -34,14 +37,16 @@ func fetchNvimReads(fetch featureFetch, prs map[int]tracker.PR) nvimReadsFetched
 		fetched.problem = "nvim reads: " + err.Error()
 		return fetched
 	}
-	commonDir, err := repo.Git(fetch.dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	commonDir, err := gitCommonDir(fetch.dir)
 	if err != nil {
 		fetched.problem = "nvim reads: " + err.Error()
 		return fetched
 	}
 
 	filesOf := func(number int) ([]tracker.PRFile, error) { return tracker.PRFiles(fetch.dir, number) }
-	for number, pr := range prs {
+	// In number order, so the problem shown is the same PR's on every fetch.
+	for _, number := range slices.Sorted(maps.Keys(prs)) {
+		pr := prs[number]
 		// The PR's own branch, or the branch the plugin reviews someone
 		// else's PR on.
 		ticksPaths := []string{
@@ -84,6 +89,17 @@ func nvimReadsOf(pr tracker.PR, ticksPaths []string, known prFilesAtHead, filesO
 	}
 
 	return review.Count(files.files, ticks), files, nil
+}
+
+// gitCommonDir is the repo's shared git folder as an absolute path, the
+// same for every worktree. The plugin hashes it without git's newline.
+func gitCommonDir(dir string) (string, error) {
+	out, err := repo.Git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(out), nil
 }
 
 // firstTicks reads the first of paths that exists; found is false when none

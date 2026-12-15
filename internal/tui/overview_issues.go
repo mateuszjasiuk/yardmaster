@@ -316,11 +316,15 @@ func nvimMark(issues ctl.FeatureIssues, number int) string {
 	return liveStyle.Render(text)
 }
 
-// codeToRead reports whether one of issue's PRs, opened in nvim, has files
-// not read there yet.
+// codeToRead reports whether one of issue's open PRs, opened in nvim, has
+// files not read there yet. A merged or closed PR needs no more reading.
 func codeToRead(issue tracker.Issue, issues ctl.FeatureIssues) bool {
+	open := map[int]bool{}
+	for _, pr := range issues.PRs {
+		open[pr.Number] = pr.State == "OPEN"
+	}
 	for _, ref := range issue.PRs {
-		if issues.InOtherRepo(ref) {
+		if issues.InOtherRepo(ref) || !open[ref.Number] {
 			continue
 		}
 		counts, opened := issues.NvimReads[ref.Number]

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/review"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
@@ -50,5 +51,34 @@ func TestPRsWithCodeToReadAreMarked(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
+	}
+}
+
+func TestGitCommonDirIsWhatThePluginHashes(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := repo.Git(dir, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := gitCommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != strings.TrimSpace(got) || !strings.HasSuffix(got, "/.git") || !filepath.IsAbs(got) {
+		t.Errorf("common dir = %q; want an absolute path to .git without git's newline", got)
+	}
+}
+
+func TestAMergedPRGetsNoDot(t *testing.T) {
+	m := issuesModel(t)
+	entry := m.featureBoards["r/f"]
+	entry.nvimReads = map[int]review.Counts{11: {Files: 4, Read: 1}}
+	pr := entry.prs[11]
+	pr.State = "MERGED"
+	entry.prs[11] = pr
+	m.featureBoards["r/f"] = entry
+
+	if got := plainOverview(m); strings.Contains(got, "●") {
+		t.Errorf("a merged PR needs no more reading:\n%s", got)
 	}
 }
