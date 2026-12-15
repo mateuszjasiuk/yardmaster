@@ -155,14 +155,14 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 					rows = append(rows, otherRepoPRLine(issue.ID, ref))
 					continue
 				}
-				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], nvimMark(issues, ref.Number), "", w))
+				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], nvimMark(issues, prs, ref.Number), "", w))
 			}
 		}
 	}
 	if len(issues.OtherPRs) > 0 {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + headerStyle.Render("Other PRs") + countStyle.Render(" · the feature's branches, on no issue")})
 		for _, number := range issues.OtherPRs {
-			rows = append(rows, prLine("pr:other", number, prs, reads[number], nvimMark(issues, number), prs[number].Title, w))
+			rows = append(rows, prLine("pr:other", number, prs, reads[number], nvimMark(issues, prs, number), prs[number].Title, w))
 		}
 	}
 
@@ -302,12 +302,16 @@ func issueSessionMark(session ctl.WorktreeInfo) string {
 }
 
 // nvimMark is what the user read of PR number in nvim, yellow while code is
-// left to read and green once all is read; "" for a PR never opened there.
-func nvimMark(issues ctl.FeatureIssues, number int) string {
+// left to read and green once all is read; gray for a merged or closed PR,
+// which needs no more reading; "" for a PR never opened there.
+func nvimMark(issues ctl.FeatureIssues, prs map[int]tracker.PR, number int) string {
 	counts, opened := issues.NvimReads[number]
 	text := ctl.NvimReadText(counts, opened)
 	if text == "" {
 		return ""
+	}
+	if prs[number].State != "OPEN" {
+		return countStyle.Render(text)
 	}
 	if counts.Unread() > 0 {
 		return dirtyStyle.Render(text)
