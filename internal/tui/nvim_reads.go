@@ -42,8 +42,13 @@ func fetchNvimReads(fetch featureFetch, prs map[int]tracker.PR) nvimReadsFetched
 
 	filesOf := func(number int) ([]tracker.PRFile, error) { return tracker.PRFiles(fetch.dir, number) }
 	for number, pr := range prs {
-		ticksPath := review.TicksFile(stateDir, commonDir, pr.Branch)
-		counts, files, err := nvimReadsOf(pr, ticksPath, fetch.prFiles[number], filesOf)
+		// The PR's own branch, or the branch the plugin reviews someone
+		// else's PR on.
+		ticksPaths := []string{
+			review.TicksFile(stateDir, commonDir, pr.Branch),
+			review.TicksFile(stateDir, commonDir, fmt.Sprintf("review-pr-%d", number)),
+		}
+		counts, files, err := nvimReadsOf(pr, ticksPaths, fetch.prFiles[number], filesOf)
 		if err != nil && fetched.problem == "" {
 			fetched.problem = fmt.Sprintf("nvim reads of #%d: %s", number, err)
 		}
@@ -56,15 +61,15 @@ func fetchNvimReads(fetch featureFetch, prs map[int]tracker.PR) nvimReadsFetched
 	return fetched
 }
 
-// nvimReadsOf counts what the user read of pr in nvim, from the ticks in
-// ticksPath. known is the PR's files from the last fetch; filesOf asks GitHub
+// nvimReadsOf counts what the user read of pr in nvim, from the first of
+// ticksPaths that exists. known is the PR's files from the last fetch; filesOf asks GitHub
 // for them when the head moved. A PR without a ticks file, or whose head isn't
 // known, gives an empty files.head: nothing to count.
-func nvimReadsOf(pr tracker.PR, ticksPath string, known prFilesAtHead, filesOf func(int) ([]tracker.PRFile, error)) (review.Counts, prFilesAtHead, error) {
+func nvimReadsOf(pr tracker.PR, ticksPaths []string, known prFilesAtHead, filesOf func(int) ([]tracker.PRFile, error)) (review.Counts, prFilesAtHead, error) {
 	if pr.Head == "" {
 		return review.Counts{}, prFilesAtHead{}, nil
 	}
-	ticks, found, err := review.ReadTicks(ticksPath)
+	ticks, found, err := firstTicks(ticksPaths)
 	if err != nil || !found {
 		return review.Counts{}, prFilesAtHead{}, err
 	}
@@ -79,4 +84,17 @@ func nvimReadsOf(pr tracker.PR, ticksPath string, known prFilesAtHead, filesOf f
 	}
 
 	return review.Count(files.files, ticks), files, nil
+}
+
+// firstTicks reads the first of paths that exists; found is false when none
+// does.
+func firstTicks(paths []string) (map[string]review.Tick, bool, error) {
+	for _, path := range paths {
+		ticks, found, err := review.ReadTicks(path)
+		if err != nil || found {
+			return ticks, found, err
+		}
+	}
+
+	return nil, false, nil
 }
