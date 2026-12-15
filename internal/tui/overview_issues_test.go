@@ -50,9 +50,9 @@ func TestIssuesViewListsMilestonesIssuesAndPRs(t *testing.T) {
 	for _, want := range []string{
 		`Linear "TOIL" · issues just now · PRs just now`,
 		"V1 · 0 of 2 done",
-		"▌ SCH-1  In Review    api",
+		"▌ SCH-1   In Review    api",
 		"#11  open · +0/−0 · 1/4 files viewed",
-		"SCH-2  Todo         web",
+		"SCH-2   Todo         web",
 		"#12  in o/web",
 		"Other PRs",
 		"#12  merged · +0/−0 · not read  side fix",

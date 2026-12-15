@@ -117,7 +117,12 @@ program that exits before it draws anything leaves a red `claude exited before i
   [ctl.md](ctl.md)). At the right end of an issue's row is the feature's session working on it, with its stage
   ("Graveler · review"), also before it has a PR: the session on the branch Linear suggests for
   the issue, else on one of its PRs' branches, else on a branch named after the issue
-  (`sch-1102-…`, `12-…`). PRs of the feature's branches that no issue links to come last. `↑` / `↓`
+  (`sch-1102-…`, `12-…`). A PR whose branch you opened in nvim's review view (the `:Review` command
+  of the git-review config) also says how much of it you ticked there: "nvim 7/12 read · 2
+  changed" in yellow while code is left to read (a file changed after you ticked it counts as
+  unread), "all read in nvim" in green after. An issue with such a PR gets a yellow `●` after its
+  id. ym reads the ticks from nvim's state folder and asks GitHub for the PR's files only when its
+  head moved. PRs of the feature's branches that no issue links to come last. `↑` / `↓`
   select an issue or a PR, `o` opens it in the browser, `enter` goes to the session working on
   its branch, and `m` marks the selected PR read at its head. ym fetches the issues every 5 minutes and the PRs every 2 minutes, only while the
   overview is on screen (and at once when you open it after more than a minute); `r` fetches now.

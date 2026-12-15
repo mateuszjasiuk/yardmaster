@@ -19,6 +19,7 @@ func TestQueriesNeverAskForPeople(t *testing.T) {
 		"issues":     linearIssuesQuery,
 		"sub-issues": subIssuesQuery,
 		"prs":        prDetailsQuery([]int{2783}),
+		"pr files":   prFilesFilter,
 	}
 	people := []string{"author", "authors", "assignee", "assignees", "login", "creator", "user", "users", "email", "participants"}
 	field := regexp.MustCompile(`\w+`)
@@ -126,6 +127,15 @@ func TestLinearIssueEndsWhenDoneElseWhenCanceled(t *testing.T) {
 	canceled.CompletedAt = &completedAt
 	if got := linearBoardIssue(canceled).Completed; !got.Equal(completedAt) {
 		t.Errorf("completedAt should win, got %v", got)
+	}
+}
+
+func TestDecodePRFiles(t *testing.T) {
+	out := "modified\taaa\tapi/a.ts\nremoved\tbbb\tapi/old.ts\nrenamed\tccc\tapi/new name.ts\n"
+	got := decodePRFiles(out)
+	want := []PRFile{{Path: "api/a.ts", Blob: "aaa"}, {Path: "api/old.ts", Blob: noBlob}, {Path: "api/new name.ts", Blob: "ccc"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("files = %+v, want %+v", got, want)
 	}
 }
 
