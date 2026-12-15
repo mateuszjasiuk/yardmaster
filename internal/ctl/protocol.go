@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/review"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
@@ -143,6 +144,28 @@ type FeatureIssues struct {
 	Loading       bool            `json:"loading,omitempty"`
 	// Reads are the user's read marks on these PRs.
 	Reads []PRRead `json:"reads,omitempty"`
+	// NvimReads is how much of each PR the user read in nvim's review view,
+	// by PR number, for PRs whose branch was opened there. NvimProblem says
+	// why some PR has no count.
+	NvimReads   map[int]review.Counts `json:"nvim_reads,omitempty"`
+	NvimProblem string                `json:"nvim_problem,omitempty"`
+}
+
+// NvimReadText is what the user read of a PR in nvim: "nvim 7/12 read · 2
+// changed", "all read in nvim", or "" for a PR never opened there.
+func NvimReadText(counts review.Counts, opened bool) string {
+	if !opened {
+		return ""
+	}
+	if counts.Unread() == 0 {
+		return "all read in nvim"
+	}
+	text := fmt.Sprintf("nvim %d/%d read", counts.Read, counts.Files)
+	if counts.Changed > 0 {
+		text += fmt.Sprintf(" · %d changed", counts.Changed)
+	}
+
+	return text
 }
 
 // PRRead is the user's read mark on one PR: the commit read up to, when it

@@ -12,6 +12,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/contextuse"
 	"github.com/mateuszjasiuk/yardmaster/internal/ctl"
 	"github.com/mateuszjasiuk/yardmaster/internal/questions"
+	"github.com/mateuszjasiuk/yardmaster/internal/review"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
@@ -641,7 +642,7 @@ func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
 		b.WriteString("; still fetching")
 	}
 	b.WriteString("):\n")
-	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem} {
+	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem, issues.NvimProblem} {
 		if problem != "" {
 			b.WriteString("  failed: " + problem + "\n")
 		}
@@ -664,14 +665,14 @@ func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
 					fmt.Fprintf(&b, "      #%d in %s (not fetched)\n", ref.Number, ref.Repo)
 					continue
 				}
-				b.WriteString("      " + formatPR(ref.Number, prs, reads) + "\n")
+				b.WriteString("      " + formatPR(ref.Number, prs, reads, issues.NvimReads) + "\n")
 			}
 		}
 	}
 	if len(issues.OtherPRs) > 0 {
 		b.WriteString("  other PRs (the feature's branches, on no issue)\n")
 		for _, number := range issues.OtherPRs {
-			b.WriteString("    " + formatPR(number, prs, reads) + "  " + prs[number].Title + "\n")
+			b.WriteString("    " + formatPR(number, prs, reads, issues.NvimReads) + "  " + prs[number].Title + "\n")
 		}
 	}
 
@@ -680,13 +681,19 @@ func formatIssues(issues ctl.FeatureIssues, now time.Time) string {
 
 // formatPR is "#3083  draft · +410/−22 · 2/5 files viewed · not read", or
 // the number alone for a PR that wasn't fetched.
-func formatPR(number int, prs map[int]tracker.PR, reads map[int]*ctl.PRRead) string {
+func formatPR(number int, prs map[int]tracker.PR, reads map[int]*ctl.PRRead, nvimReads map[int]review.Counts) string {
 	pr, ok := prs[number]
 	if !ok {
 		return fmt.Sprintf("#%d (not fetched)", number)
 	}
 
-	return fmt.Sprintf("#%d  %s · %s", number, pr.Summary(), ctl.ReadText(reads[number]))
+	line := fmt.Sprintf("#%d  %s · %s", number, pr.Summary(), ctl.ReadText(reads[number]))
+	counts, opened := nvimReads[number]
+	if nvim := ctl.NvimReadText(counts, opened); nvim != "" {
+		line += " · " + nvim
+	}
+
+	return line
 }
 
 func printFiles(title string, files []ctl.FileStat) {
