@@ -77,8 +77,6 @@ func issuesReport(trackerName string, entry featureBoard, reads map[int]state.PR
 		IssuesProblem: entry.issuesErr,
 		PRsProblem:    entry.prsErr,
 		Loading:       entry.loading,
-		NvimReads:     entry.nvimReads,
-		NvimProblem:   entry.nvimErr,
 	}
 
 	numbers := make([]int, 0, len(entry.prs))
@@ -148,21 +146,20 @@ func (m Model) overviewIssueRows(key string, w int) []issueRow {
 	for _, group := range issues.Groups {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + milestoneHeader(group)})
 		for _, issue := range group.Issues {
-			unread := codeToRead(issue, issues)
-			rows = append(rows, issueLine(issue, prs, sessions, unread, idWidth, w))
+			rows = append(rows, issueLine(issue, prs, sessions, idWidth, w))
 			for _, ref := range issue.PRs {
 				if issues.InOtherRepo(ref) {
 					rows = append(rows, otherRepoPRLine(issue.ID, ref))
 					continue
 				}
-				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], nvimMark(issues, prs, ref.Number), "", w))
+				rows = append(rows, prLine("pr:"+issue.ID, ref.Number, prs, reads[ref.Number], "", w))
 			}
 		}
 	}
 	if len(issues.OtherPRs) > 0 {
 		rows = append(rows, issueRow{}, issueRow{text: "  " + headerStyle.Render("Other PRs") + countStyle.Render(" · the feature's branches, on no issue")})
 		for _, number := range issues.OtherPRs {
-			rows = append(rows, prLine("pr:other", number, prs, reads[number], nvimMark(issues, prs, number), prs[number].Title, w))
+			rows = append(rows, prLine("pr:other", number, prs, reads[number], prs[number].Title, w))
 		}
 	}
 
@@ -187,7 +184,7 @@ func (m Model) issuesStatusRows(key string, issues ctl.FeatureIssues, w int) []i
 		hint := fmt.Sprintf("No tracker: ym ctl feature set %s --linear-project <name>, or --github-issue <number>", key)
 		rows = append(rows, issueRow{text: "  " + dimStyle.Render(truncateTo(hint, w-2))})
 	}
-	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem, issues.NvimProblem} {
+	for _, problem := range []string{issues.IssuesProblem, issues.PRsProblem} {
 		if problem != "" {
 			rows = append(rows, issueRow{text: "  " + errStyle.Render(truncateTo(problem, w-2))})
 		}
@@ -214,8 +211,8 @@ const issueStatusW = 12
 // issueLine is "SCH-1106  In Review    api TOIL module", the status coloured
 // by its kind, and at the right end the session working on it with its stage
 // ("Graveler · review"), so work without a PR shows too. A yellow dot after
-// the id says one of its PRs has code left to read in nvim.
-func issueLine(issue tracker.Issue, prs map[int]tracker.PR, sessions []ctl.WorktreeInfo, unread bool, idWidth, w int) issueRow {
+// the id says that session has code left to read in nvim.
+func issueLine(issue tracker.Issue, prs map[int]tracker.PR, sessions []ctl.WorktreeInfo, idWidth, w int) issueRow {
 	var branches []string
 	for _, ref := range issue.PRs {
 		if pr, ok := prs[ref.Number]; ok {
@@ -223,6 +220,7 @@ func issueLine(issue tracker.Issue, prs map[int]tracker.PR, sessions []ctl.Workt
 		}
 	}
 	session, found := issueSession(issue, branches, sessions)
+	unread := found && hasCodeToRead(session)
 	mark := ""
 	if found {
 		mark = issueSessionMark(session)
@@ -301,51 +299,12 @@ func issueSessionMark(session ctl.WorktreeInfo) string {
 	return identityStyle.Render(agent.Label) + countStyle.Render(" · ") + stageStyle(agent.Stage).Render(agent.Stage)
 }
 
-// nvimMark is what the user read of PR number in nvim, yellow while code is
-// left to read and green once all is read; gray for a merged or closed PR,
-// which needs no more reading; "" for a PR never opened there.
-func nvimMark(issues ctl.FeatureIssues, prs map[int]tracker.PR, number int) string {
-	counts, opened := issues.NvimReads[number]
-	text := ctl.NvimReadText(counts, opened)
-	if text == "" {
-		return ""
-	}
-	if prs[number].State != "OPEN" {
-		return countStyle.Render(text)
-	}
-	if counts.Unread() > 0 {
-		return dirtyStyle.Render(text)
-	}
-
-	return liveStyle.Render(text)
-}
-
-// codeToRead reports whether one of issue's open PRs, opened in nvim, has
-// files not read there yet. A merged or closed PR needs no more reading.
-func codeToRead(issue tracker.Issue, issues ctl.FeatureIssues) bool {
-	open := map[int]bool{}
-	for _, pr := range issues.PRs {
-		open[pr.Number] = pr.State == "OPEN"
-	}
-	for _, ref := range issue.PRs {
-		if issues.InOtherRepo(ref) || !open[ref.Number] {
-			continue
-		}
-		counts, opened := issues.NvimReads[ref.Number]
-		if opened && counts.Unread() > 0 {
-			return true
-		}
-	}
-
-	return false
-}
-
 // prLine is one PR under its issue (keyPrefix "pr:SCH-1106"): "#3083  draft ·
 // +410/−22 · 2/5 files viewed · read 11 Dec · nothing new", and title after it
 // for the other PRs.
 // A PR not fetched yet shows its number only; another repo's PR goes through
 // otherRepoPRLine instead.
-func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, nvim, title string, w int) issueRow {
+func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, title string, w int) issueRow {
 	key := keyPrefix + ":" + strconv.Itoa(number)
 	label := fmt.Sprintf("    #%d", number)
 	pr, fetched := prs[number]
@@ -354,9 +313,6 @@ func prLine(keyPrefix string, number int, prs map[int]tracker.PR, read, nvim, ti
 	}
 
 	summary := countStyle.Render(pr.Summary() + " · " + read)
-	if nvim != "" {
-		summary += countStyle.Render(" · ") + nvim
-	}
 	text := prStateStyle(pr).Render(label) + "  " + summary
 	if title != "" {
 		room := max(0, w-3-lipgloss.Width(label)-2-lipgloss.Width(summary)-2)
