@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,18 +19,20 @@ import (
 const sessionReadsEvery = 15 * time.Second
 
 // readsTarget is one session's branch to count: its worktree, its branch, and
-// the base it is compared with ("" for origin's default branch).
+// the bases to try after the review's own, best first (origin's default
+// branch is tried last).
 type readsTarget struct {
 	path   string
 	branch string
-	base   string
+	bases  []string
 }
 
-// sessionReadsMsg carries the counts by worktree path, and why some session
-// has none.
+// sessionReadsMsg carries the counts by worktree path, and why a session has
+// none, also by worktree path.
 type sessionReadsMsg struct {
-	counts  map[string]review.Counts
-	problem string
+	feature  string
+	counts   map[string]review.Counts
+	problems map[string]string
 }
 
 // startSessionReads counts, off the UI loop, what is left to read of each
@@ -38,23 +42,25 @@ func (m Model) startSessionReads(now time.Time, force bool) (Model, tea.Cmd) {
 	if m.sessionReadsRunning {
 		return m, nil
 	}
-	if !force && now.Sub(m.sessionReadsAt) < sessionReadsEvery {
+	feature := m.overviewFeature()
+	// Another feature on screen counts at once, not after the old one's wait.
+	if !force && feature == m.sessionReadsFeature && now.Sub(m.sessionReadsAt) < sessionReadsEvery {
 		return m, nil
 	}
-	targets := m.readsTargets()
+	targets := m.readsTargets(feature)
 	if len(targets) == 0 {
 		return m, nil
 	}
 
-	m.sessionReadsRunning, m.sessionReadsAt = true, now
+	m.sessionReadsRunning, m.sessionReadsAt, m.sessionReadsFeature = true, now, feature
 
-	return m, func() tea.Msg { return countSessionReads(targets) }
+	return m, func() tea.Msg { return countSessionReads(feature, targets) }
 }
 
 // handleSessionReads keeps a count.
 func (m Model) handleSessionReads(msg sessionReadsMsg) (tea.Model, tea.Cmd) {
 	m.sessionReadsRunning = false
-	m.sessionReads, m.sessionReadsProblem = msg.counts, msg.problem
+	m.sessionReads, m.sessionReadsProblems = msg.counts, msg.problems
 
 	return m, nil
 }
@@ -83,11 +89,11 @@ func toReadMark(session ctl.WorktreeInfo) string {
 	return liveStyle.Render(text)
 }
 
-// readsTargets are the sessions of the feature on the overview that are on a
-// branch. A session whose open PR is known is compared with the PR's base, as
-// nvim's review view does.
-func (m Model) readsTargets() []readsTarget {
-	key := m.overviewFeature()
+// readsTargets are the sessions of feature key that are on a branch. Each is
+// compared with its open PR's base when known, as nvim's review view does,
+// else with the base ym tracks the worktree against (dev in a repo that
+// branches from dev).
+func (m Model) readsTargets(key string) []readsTarget {
 	if key == "" {
 		return nil
 	}
@@ -101,41 +107,47 @@ func (m Model) readsTargets() []readsTarget {
 		if session.Branch == "" || session.Path == "" {
 			continue
 		}
-		targets = append(targets, readsTarget{path: session.Path, branch: session.Branch, base: m.prBase(key, session.Branch)})
+		targets = append(targets, readsTarget{path: session.Path, branch: session.Branch, bases: m.sessionBases(key, session)})
 	}
 
 	return targets
 }
 
-// prBase is the remote branch the open PR of branch targets, e.g.
-// "origin/sch-1101-api", or "" when no open PR of the feature has it.
-func (m Model) prBase(feature, branch string) string {
+// sessionBases are the bases to compare session's branch with, best first:
+// its open PR's base, then the branch ym tracks the worktree against, on
+// origin and then locally. For example ["origin/sch-1101-api",
+// "origin/dev", "dev"].
+func (m Model) sessionBases(feature string, session ctl.WorktreeInfo) []string {
+	var bases []string
 	for _, pr := range m.featureBoards[feature].prs {
-		if pr.Branch == branch && pr.State == "OPEN" && pr.Base != "" {
-			return "origin/" + pr.Base
+		if pr.Branch == session.Branch && pr.State == "OPEN" && pr.Base != "" {
+			bases = append(bases, "origin/"+pr.Base)
 		}
 	}
+	if session.Base != "" {
+		bases = append(bases, "origin/"+session.Base, session.Base)
+	}
 
-	return ""
+	return bases
 }
 
-// countSessionReads counts each target; one that fails leaves only its own
-// count out, and the first failure is kept to show. It runs git, so it stays
-// off the UI loop.
-func countSessionReads(targets []readsTarget) sessionReadsMsg {
-	msg := sessionReadsMsg{counts: map[string]review.Counts{}}
+// countSessionReads counts each target of feature; one that fails leaves only
+// its own count out, with its problem. It runs git, so it stays off the UI
+// loop.
+func countSessionReads(feature string, targets []readsTarget) sessionReadsMsg {
+	msg := sessionReadsMsg{feature: feature, counts: map[string]review.Counts{}, problems: map[string]string{}}
 	stateDir, err := review.StateDir()
 	if err != nil {
-		msg.problem = "nvim reads: " + err.Error()
+		for _, target := range targets {
+			msg.problems[target.path] = "nvim reads: " + err.Error()
+		}
 		return msg
 	}
 
 	for _, target := range targets {
 		counts, err := countBranch(stateDir, target)
 		if err != nil {
-			if msg.problem == "" {
-				msg.problem = fmt.Sprintf("nvim reads of %s: %s", target.branch, err)
-			}
+			msg.problems[target.path] = fmt.Sprintf("nvim reads of %s: %s", target.branch, err)
 			continue
 		}
 		msg.counts[target.path] = counts
@@ -156,11 +168,7 @@ func countBranch(stateDir string, target readsTarget) (review.Counts, error) {
 	if err != nil {
 		return review.Counts{}, err
 	}
-	base, err := countBase(target, ticks)
-	if err != nil {
-		return review.Counts{}, err
-	}
-	files, err := review.ChangedFiles(target.path, base)
+	files, err := changedSinceBase(target, ticks.Base)
 	if err != nil {
 		return review.Counts{}, err
 	}
@@ -168,19 +176,31 @@ func countBranch(stateDir string, target readsTarget) (review.Counts, error) {
 	return review.Count(files, ticks.Files), nil
 }
 
-// countBase is what target's branch is compared with: the base the review
-// view last used, so ym counts the files nvim showed (a lane stacked on
-// another lane is reviewed against that lane); else the open PR's base; else
-// origin's default branch.
-func countBase(target readsTarget, ticks review.Ticks) (string, error) {
-	if ticks.Base != "" {
-		return ticks.Base, nil
-	}
-	if target.base != "" {
-		return target.base, nil
+// changedSinceBase lists the files target's branch changes, against the
+// first base that works: the one the review view last used, so ym counts the
+// files nvim showed (a lane stacked on another lane is reviewed against that
+// lane); then target.bases; then origin's default branch. A base that is gone
+// (a merged lane, deleted) is skipped. The error is the last base's.
+func changedSinceBase(target readsTarget, reviewBase string) ([]review.File, error) {
+	bases := slices.Clone(target.bases)
+	if reviewBase != "" {
+		bases = append([]string{reviewBase}, bases...)
 	}
 
-	return review.DefaultBase(target.path)
+	var err error
+	for _, base := range bases {
+		var files []review.File
+		files, err = review.ChangedFiles(target.path, base)
+		if err == nil {
+			return files, nil
+		}
+	}
+	defaultBase, defaultErr := review.DefaultBase(target.path)
+	if defaultErr != nil {
+		return nil, cmp.Or(err, defaultErr)
+	}
+
+	return review.ChangedFiles(target.path, defaultBase)
 }
 
 // gitCommonDir is the repo's shared git folder as an absolute path, the

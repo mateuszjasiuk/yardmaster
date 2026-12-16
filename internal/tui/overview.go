@@ -378,7 +378,7 @@ func (m Model) overviewSessionsBox(key string, w int) overviewBox {
 		box.lines = []string{"  " + dimStyle.Render("no sessions")}
 	}
 	if overview.ReadsProblem != "" {
-		box.lines = append(box.lines, "  "+errStyle.Render(overview.ReadsProblem))
+		box.lines = append(box.lines, "  "+errStyle.Render(truncateTo(overview.ReadsProblem, w-2)))
 	}
 
 	return box

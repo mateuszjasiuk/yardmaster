@@ -297,6 +297,7 @@ func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
 	info := m.ctlFeature(key)
 
 	var sessions []ctl.WorktreeInfo
+	readsProblem := ""
 	for _, worktree := range append([]string{f.Manager}, f.Worktrees...) {
 		it, err := m.ctlLookup(worktree)
 		if err != nil {
@@ -307,11 +308,14 @@ func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
 		if counts, counted := m.sessionReads[session.Path]; counted {
 			session.ToRead = &counts
 		}
+		if problem := m.sessionReadsProblems[session.Path]; problem != "" && readsProblem == "" {
+			readsProblem = problem
+		}
 		sessions = append(sessions, session)
 	}
 	sortWaitingFirst(sessions)
 
-	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions, ReadsProblem: m.sessionReadsProblem}, nil
+	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions, ReadsProblem: readsProblem}, nil
 }
 
 // readFeatureQuestions fills the overview's open questions from its notes, or

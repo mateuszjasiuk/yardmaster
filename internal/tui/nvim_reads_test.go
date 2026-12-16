@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/review"
@@ -82,7 +83,7 @@ func TestCountBranchUsesTheReviewsBaseFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	counts, err := countBranch(stateDir, readsTarget{path: dir, branch: "lane/x", base: "origin/main"})
+	counts, err := countBranch(stateDir, readsTarget{path: dir, branch: "lane/x", bases: []string{"origin/main"}})
 	if err != nil || counts.Files != 1 {
 		t.Errorf("counts = %+v, err %v; want only c.txt, the one file after the review's base", counts, err)
 	}
@@ -92,9 +93,9 @@ func TestCountBranchUsesTheGivenBase(t *testing.T) {
 	dir := branchRepo(t)
 	gitIn(t, dir, "branch", "lane/base", "HEAD")
 
-	counts, err := countBranch(t.TempDir(), readsTarget{path: dir, branch: "lane/x", base: "lane/base"})
+	counts, err := countBranch(t.TempDir(), readsTarget{path: dir, branch: "lane/x", bases: []string{"origin/gone", "lane/base"}})
 	if err != nil || counts.Files != 0 {
-		t.Errorf("counts = %+v, err %v; a branch level with its base has nothing to read", counts, err)
+		t.Errorf("counts = %+v, err %v; want the gone base skipped and a branch level with lane/base to have nothing to read", counts, err)
 	}
 }
 
@@ -151,9 +152,32 @@ func TestASessionAllReadHasNoDot(t *testing.T) {
 
 func TestReadsProblemShowsInTheSessionsBox(t *testing.T) {
 	m := issuesModel(t)
-	m.sessionReadsProblem = "nvim reads of a: no merge base"
+	overview, _ := m.featureOverview("r/f")
+	m.sessionReadsProblems = map[string]string{overview.Sessions[0].Path: "nvim reads of a: no merge base"}
 
 	if got := plainOverview(m); !strings.Contains(got, "nvim reads of a: no merge base") {
 		t.Errorf("problem missing in\n%s", got)
+	}
+}
+
+func TestSessionReadsWaitUnlessForcedOrAnotherFeature(t *testing.T) {
+	m := issuesModel(t)
+	m.screen = screenOverview
+	now := time.Now()
+
+	m, first := m.startSessionReads(now, false)
+	if first == nil {
+		t.Fatal("the first count should start")
+	}
+	m.sessionReadsRunning = false
+	if _, again := m.startSessionReads(now.Add(5*time.Second), false); again != nil {
+		t.Error("a count 5 s after the last should wait")
+	}
+	if _, forced := m.startSessionReads(now.Add(5*time.Second), true); forced == nil {
+		t.Error("r should count at once")
+	}
+	m.sessionReadsFeature = "r/other"
+	if _, switched := m.startSessionReads(now.Add(5*time.Second), false); switched == nil {
+		t.Error("another feature on screen should count at once")
 	}
 }

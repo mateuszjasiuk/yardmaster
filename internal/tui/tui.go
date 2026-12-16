@@ -614,15 +614,17 @@ type Model struct {
 	overviewTimelineScroll  int
 	overviewQuestionsScroll int
 	// sessionReads is how much of each feature session's branch the user has
-	// read in nvim's review view, by worktree path; sessionReadsProblem says
-	// why some session has no count. sessionReadsAt is when the last count
-	// started, and sessionReadsRunning keeps to one count at a time.
-	sessionReads        map[string]review.Counts
-	sessionReadsProblem string
-	sessionReadsAt      time.Time
-	sessionReadsRunning bool
-	featureBoards       map[string]featureBoard
-	linearClients       map[string]*tracker.Linear
+	// read in nvim's review view, by worktree path; sessionReadsProblems says
+	// why a session has no count. sessionReadsAt is when the last count of
+	// sessionReadsFeature started, and sessionReadsRunning keeps to one count
+	// at a time.
+	sessionReads         map[string]review.Counts
+	sessionReadsProblems map[string]string
+	sessionReadsFeature  string
+	sessionReadsAt       time.Time
+	sessionReadsRunning  bool
+	featureBoards        map[string]featureBoard
+	linearClients        map[string]*tracker.Linear
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist
