@@ -121,6 +121,9 @@ type FeatureOverview struct {
 	// error reading it. Empty with no questions means nothing is open.
 	Questions    []questions.Question `json:"questions,omitempty"`
 	NotesProblem string               `json:"notes_problem,omitempty"`
+	// ReadsProblem says why some session has no count of what is left to read
+	// in nvim's review view.
+	ReadsProblem string `json:"reads_problem,omitempty"`
 	// Issues are the feature's tracked issues and PRs from ym's last fetch.
 	Issues FeatureIssues `json:"issues"`
 }
@@ -144,25 +147,21 @@ type FeatureIssues struct {
 	Loading       bool            `json:"loading,omitempty"`
 	// Reads are the user's read marks on these PRs.
 	Reads []PRRead `json:"reads,omitempty"`
-	// NvimReads is how much of each PR the user read in nvim's review view,
-	// by PR number, for PRs whose branch was opened there. NvimProblem says
-	// why some PR has no count.
-	NvimReads   map[int]review.Counts `json:"nvim_reads,omitempty"`
-	NvimProblem string                `json:"nvim_problem,omitempty"`
 }
 
-// NvimReadText is what the user read of a PR in nvim: "nvim 7/12 read · 2
-// changed", "all read in nvim", or "" for a PR never opened there.
-func NvimReadText(counts review.Counts, opened bool) string {
-	if !opened {
+// ToReadText is what is left to read of a session's branch in nvim's review
+// view: "3 to read (1 changed)", "all read", or "" when the branch changes
+// nothing.
+func ToReadText(counts review.Counts) string {
+	if counts.Files == 0 {
 		return ""
 	}
 	if counts.Unread() == 0 {
-		return "all read in nvim"
+		return "all read"
 	}
-	text := fmt.Sprintf("nvim %d/%d read", counts.Read, counts.Files)
+	text := fmt.Sprintf("%d to read", counts.Unread())
 	if counts.Changed > 0 {
-		text += fmt.Sprintf(" · %d changed", counts.Changed)
+		text += fmt.Sprintf(" (%d changed)", counts.Changed)
 	}
 
 	return text
@@ -257,6 +256,9 @@ type WorktreeInfo struct {
 	Added   int    `json:"added,omitempty"`
 	Deleted int    `json:"deleted,omitempty"`
 	Subject string `json:"subject,omitempty"`
+	// ToRead is how much of the branch the user has read in nvim's review
+	// view; set on a feature's sessions once counted.
+	ToRead *review.Counts `json:"to_read,omitempty"`
 }
 
 // FeatureInfo is one feature: its manager, the member worktrees that still

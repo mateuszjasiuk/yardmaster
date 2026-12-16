@@ -32,6 +32,7 @@ import (
 	"github.com/mateuszjasiuk/yardmaster/internal/ghstack"
 	"github.com/mateuszjasiuk/yardmaster/internal/plasma"
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
+	"github.com/mateuszjasiuk/yardmaster/internal/review"
 	"github.com/mateuszjasiuk/yardmaster/internal/session"
 	"github.com/mateuszjasiuk/yardmaster/internal/stack"
 	"github.com/mateuszjasiuk/yardmaster/internal/state"
@@ -612,8 +613,16 @@ type Model struct {
 	overviewTimelines       map[string]timelineReading
 	overviewTimelineScroll  int
 	overviewQuestionsScroll int
-	featureBoards           map[string]featureBoard
-	linearClients           map[string]*tracker.Linear
+	// sessionReads is how much of each feature session's branch the user has
+	// read in nvim's review view, by worktree path; sessionReadsProblem says
+	// why some session has no count. sessionReadsAt is when the last count
+	// started, and sessionReadsRunning keeps to one count at a time.
+	sessionReads        map[string]review.Counts
+	sessionReadsProblem string
+	sessionReadsAt      time.Time
+	sessionReadsRunning bool
+	featureBoards       map[string]featureBoard
+	linearClients       map[string]*tracker.Linear
 
 	// creating holds the worktrees whose `git worktree add` is still running, so
 	// the deck can show a row for work that has been asked for but does not exist
@@ -1506,7 +1515,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// is on screen.
 		if !model.overviewTicking && model.screen == screenOverview {
 			model.overviewTicking = true
-			cmd = tea.Batch(cmd, model.readOverviewNotesCmd(), model.featureFetchCmd(true, false))
+			var reads tea.Cmd
+			model, reads = model.startSessionReads(time.Now(), false)
+			cmd = tea.Batch(cmd, model.readOverviewNotesCmd(), model.featureFetchCmd(true, false), reads)
 		}
 		return model, cmd
 	}
@@ -1657,6 +1668,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handlePRMarked(msg)
 	case overviewNotesMsg:
 		return m.handleOverviewNotes(msg)
+	case sessionReadsMsg:
+		return m.handleSessionReads(msg)
 	case loadingTickMsg:
 		// The restore can only move on and end here: its panes' first draws
 		// don't send a message of their own.

@@ -23,7 +23,7 @@ const prsPerQuery = 20
 
 // prFields is what the overview shows of a PR. Files and commits are capped
 // at 100: a bigger PR shows "100+".
-const prFields = `fragment pr on PullRequest{number url title state isDraft reviewDecision headRefName headRefOid additions deletions ` +
+const prFields = `fragment pr on PullRequest{number url title state isDraft reviewDecision headRefName headRefOid baseRefName additions deletions ` +
 	`files(first:100){totalCount nodes{viewerViewedState}} ` +
 	`commits(last:100){totalCount nodes{commit{oid authoredDate additions deletions}}}}`
 
@@ -160,6 +160,7 @@ type PR struct {
 	Draft       bool     `json:"draft,omitempty"`
 	Review      string   `json:"review,omitempty"`
 	Branch      string   `json:"branch"`
+	Base        string   `json:"base,omitempty"`
 	Head        string   `json:"head"`
 	Additions   int      `json:"additions"`
 	Deletions   int      `json:"deletions"`
@@ -221,6 +222,7 @@ type githubPR struct {
 	ReviewDecision string `json:"reviewDecision"`
 	HeadRefName    string `json:"headRefName"`
 	HeadRefOid     string `json:"headRefOid"`
+	BaseRefName    string `json:"baseRefName"`
 	Additions      int    `json:"additions"`
 	Deletions      int    `json:"deletions"`
 	Files          struct {
@@ -269,7 +271,7 @@ func prFromGitHub(raw githubPR) PR {
 	pr := PR{
 		Number: raw.Number, URL: raw.URL, Title: raw.Title, State: raw.State,
 		Draft: raw.IsDraft, Review: raw.ReviewDecision,
-		Branch: raw.HeadRefName, Head: raw.HeadRefOid,
+		Branch: raw.HeadRefName, Head: raw.HeadRefOid, Base: raw.BaseRefName,
 		Additions: raw.Additions, Deletions: raw.Deletions,
 		Files: raw.Files.TotalCount, CommitCount: raw.Commits.TotalCount,
 	}
@@ -284,53 +286,4 @@ func prFromGitHub(raw githubPR) PR {
 	}
 
 	return pr
-}
-
-// PRFile is one file a PR changes: its path from the repo root (the new path
-// of a renamed file) and the id of its content at the PR's head, as git
-// names it (a blob id). A removed file has git's empty id, 40 zeros.
-type PRFile struct {
-	Path string `json:"path"`
-	Blob string `json:"blob"`
-}
-
-// noBlob is git's id for a file that isn't there, as `git diff --raw` shows a
-// removed file's new side.
-const noBlob = "0000000000000000000000000000000000000000"
-
-// prFilesFilter turns each file of GitHub's answer into "status<tab>sha<tab>path".
-const prFilesFilter = `.[] | "\(.status)\t\(.sha)\t\(.filename)"`
-
-// PRFiles fetches the files PR number of dir's repo changes, with their
-// content ids at its head. GitHub lists at most 3,000 files of a PR.
-func PRFiles(dir string, number int) ([]PRFile, error) {
-	out, err := stack.RepoREST(dir, fmt.Sprintf("pulls/%d/files?per_page=100", number), prFilesFilter)
-	if err != nil {
-		return nil, err
-	}
-
-	return decodePRFiles(out), nil
-}
-
-// decodePRFiles reads prFilesFilter's lines, e.g. "modified\t3f2a…\tapi/a.ts".
-func decodePRFiles(out string) []PRFile {
-	var files []PRFile
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		status, rest, found := strings.Cut(line, "\t")
-		if !found {
-			continue
-		}
-		blob, path, found := strings.Cut(rest, "\t")
-		if !found {
-			continue
-		}
-		// GitHub gives a removed file its old content's id; nvim's review
-		// ticks it with git's empty id.
-		if status == "removed" {
-			blob = noBlob
-		}
-		files = append(files, PRFile{Path: path, Blob: blob})
-	}
-
-	return files
 }

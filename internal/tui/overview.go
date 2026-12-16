@@ -161,8 +161,9 @@ func (m Model) handleOverviewTick() (tea.Model, tea.Cmd) {
 		m.overviewTicking = false
 		return m, nil
 	}
+	m, reads := m.startSessionReads(time.Now(), false)
 
-	return m, m.readOverviewNotesCmd()
+	return m, tea.Batch(m.readOverviewNotesCmd(), reads)
 }
 
 // handleOverviewKey moves the selection with ↑/↓ (or k/j) and opens the
@@ -184,7 +185,8 @@ func (m Model) handleOverviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "r":
 			fetch := m.featureFetchCmd(false, true)
-			return m, fetch
+			m, reads := m.startSessionReads(time.Now(), true)
+			return m, tea.Batch(fetch, reads)
 		}
 		switch m.overviewFocus {
 		case overviewQuestions:
@@ -375,6 +377,9 @@ func (m Model) overviewSessionsBox(key string, w int) overviewBox {
 	if len(box.lines) == 0 {
 		box.lines = []string{"  " + dimStyle.Render("no sessions")}
 	}
+	if overview.ReadsProblem != "" {
+		box.lines = append(box.lines, "  "+errStyle.Render(overview.ReadsProblem))
+	}
 
 	return box
 }
@@ -411,7 +416,10 @@ func (m Model) overviewSessionLine(session ctl.WorktreeInfo, w int) string {
 	if mark.text != "" {
 		pr = mark.st.Render(mark.text)
 	}
-	room := max(0, w-overviewFixedW-lipgloss.Width(mark.text)-1)
+	if toRead := toReadMark(session); toRead != "" {
+		pr = strings.TrimSpace(toRead + "  " + pr)
+	}
+	room := max(0, w-overviewFixedW-lipgloss.Width(pr)-1)
 
 	if len(session.Agents) == 0 {
 		state := "closed"

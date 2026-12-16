@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mateuszjasiuk/yardmaster/internal/review"
 	"github.com/mateuszjasiuk/yardmaster/internal/stack"
 	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
@@ -43,13 +42,6 @@ type featureBoard struct {
 	// stopped: Linear refused the key twice; no more fetches until the user
 	// presses r.
 	stopped bool
-	// nvimReads is how much of each PR the user read in nvim's review view,
-	// for PRs whose branch was opened there; prFiles are those PRs' files at
-	// their head, kept so an unchanged head isn't asked for again; nvimErr is
-	// why some PR's count is missing.
-	nvimReads map[int]review.Counts
-	prFiles   map[int]prFilesAtHead
-	nvimErr   string
 }
 
 // featureFetchedMsg is the answer of one fetch for feature. issues is nil when
@@ -64,7 +56,6 @@ type featureFetchedMsg struct {
 	issuesErr error
 	prs       map[int]tracker.PR
 	prsErr    error
-	nvim      nvimReadsFetched
 }
 
 // featureFetch is everything one fetch needs, read on the UI loop so the fetch
@@ -85,9 +76,6 @@ type featureFetch struct {
 	board tracker.Board
 	// branchPRs are the PRs of the feature's worktrees, for "Other PRs".
 	branchPRs []int
-	// prFiles are the PRs' files from the last fetch, reused for a PR whose
-	// head hasn't moved.
-	prFiles map[int]prFilesAtHead
 }
 
 // featureFetchCmd starts a fetch for the shown feature when one is due: issues
@@ -171,7 +159,7 @@ func (m *Model) featureFetchFor(key string, withIssues bool) (featureFetch, erro
 	fetch := featureFetch{
 		feature: key, tracker: trackerName(feature), dir: dir, withIssues: withIssues,
 		linearProject: feature.LinearProject, githubIssue: feature.GitHubIssue,
-		board: m.featureBoards[key].board, prFiles: m.featureBoards[key].prFiles,
+		board: m.featureBoards[key].board,
 	}
 	if feature.LinearProject != "" {
 		fetch.linear, fetch.noLinear = m.linearFor(overview.Repo)
@@ -234,9 +222,6 @@ func runFeatureFetch(ctx context.Context, fetch featureFetch) featureFetchedMsg 
 	}
 	slices.Sort(numbers)
 	msg.prs, msg.prsErr = tracker.PRDetails(fetch.dir, numbers)
-	if msg.prsErr == nil {
-		msg.nvim = fetchNvimReads(fetch, msg.prs)
-	}
 
 	return msg
 }
@@ -287,7 +272,6 @@ func (entry featureBoard) with(msg featureFetchedMsg, now time.Time) featureBoar
 		entry.prsErr = msg.prsErr.Error()
 	} else {
 		entry.prs, entry.repo, entry.prsAt, entry.prsErr = msg.prs, msg.repo, now, ""
-		entry.nvimReads, entry.prFiles, entry.nvimErr = msg.nvim.counts, msg.nvim.files, msg.nvim.problem
 	}
 
 	return entry

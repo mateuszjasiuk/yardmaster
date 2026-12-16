@@ -8,57 +8,99 @@ import (
 
 	"github.com/mateuszjasiuk/yardmaster/internal/repo"
 	"github.com/mateuszjasiuk/yardmaster/internal/review"
-	"github.com/mateuszjasiuk/yardmaster/internal/tracker"
 )
 
-// The first read finds the ticks on the second path, as for a colleague's PR
-// reviewed on a review-pr-<n> branch.
-func TestNvimReadsAskGitHubOnlyWhenTheHeadMoved(t *testing.T) {
-	ticksPath := filepath.Join(t.TempDir(), "a.json")
-	saved := `{"version":1,"files":{"api/a.ts":{"blob":"a1"}}}`
+// gitIn runs git in dir with a fixed author, failing the test on an error.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)
+	out, err := repo.Git(dir, full...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.TrimSpace(out)
+}
+
+// branchRepo is a repo whose branch "lane/x" changes a.txt and adds b.txt
+// after main, with origin/main as origin's default branch.
+func branchRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "start")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	gitIn(t, dir, "checkout", "-q", "-b", "lane/x")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("new\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "work")
+
+	return dir
+}
+
+func TestCountBranchComparesTheBranchWithItsTicks(t *testing.T) {
+	dir := branchRepo(t)
+	stateDir := t.TempDir()
+	target := readsTarget{path: dir, branch: "lane/x"}
+
+	counts, err := countBranch(stateDir, target)
+	if err != nil || counts != (review.Counts{Files: 2}) {
+		t.Fatalf("never opened in nvim: %+v, err %v; want both files to read", counts, err)
+	}
+
+	commonDir, _ := gitCommonDir(dir)
+	ticksPath := review.TicksFile(stateDir, commonDir, "lane/x")
+	blobA := gitIn(t, dir, "rev-parse", "HEAD:a.txt")
+	saved := `{"version":1,"files":{"a.txt":{"blob":"` + blobA + `"},"b.txt":{"blob":"old"}}}`
+	os.MkdirAll(filepath.Dir(ticksPath), 0o755)
 	if err := os.WriteFile(ticksPath, []byte(saved), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	asked := 0
-	filesOf := func(int) ([]tracker.PRFile, error) {
-		asked++
-		return []tracker.PRFile{{Path: "api/a.ts", Blob: "a2"}, {Path: "api/b.ts", Blob: "b1"}}, nil
-	}
-	known := prFilesAtHead{head: "h1", files: []tracker.PRFile{{Path: "api/a.ts", Blob: "a1"}}}
 
-	counts, _, err := nvimReadsOf(tracker.PR{Number: 7, Head: "h1"}, []string{filepath.Join(t.TempDir(), "own-branch.json"), ticksPath}, known, filesOf)
-	if err != nil || asked != 0 || counts != (review.Counts{Files: 1, Read: 1}) {
-		t.Fatalf("same head: counts %+v, asked %d, err %v; want the known files reused", counts, asked, err)
-	}
-	counts, files, err := nvimReadsOf(tracker.PR{Number: 7, Head: "h2"}, []string{ticksPath}, known, filesOf)
-	if err != nil || asked != 1 || files.head != "h2" || counts != (review.Counts{Files: 2, Changed: 1}) {
-		t.Fatalf("new head: counts %+v, asked %d, err %v; want a fresh list, a.ts changed since its read", counts, asked, err)
-	}
-	_, files, _ = nvimReadsOf(tracker.PR{Number: 7, Head: "h2"}, []string{filepath.Join(t.TempDir(), "none.json")}, known, filesOf)
-	if files.head != "" || asked != 1 {
-		t.Error("a branch never opened in nvim needs no files")
+	counts, err = countBranch(stateDir, target)
+	if err != nil || counts != (review.Counts{Files: 2, Read: 1, Changed: 1}) {
+		t.Errorf("counts = %+v, err %v; want a.txt read, b.txt changed since its tick", counts, err)
 	}
 }
 
-func TestPRsWithCodeToReadAreMarked(t *testing.T) {
-	m := issuesModel(t)
-	entry := m.featureBoards["r/f"]
-	entry.nvimReads = map[int]review.Counts{11: {Files: 4, Read: 1, Changed: 1}, 12: {Files: 2, Read: 2}}
-	m.featureBoards["r/f"] = entry
+func TestCountBranchUsesTheReviewsBaseFirst(t *testing.T) {
+	dir := branchRepo(t)
+	gitIn(t, dir, "branch", "lane/base", "HEAD~1")
+	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("more\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "more")
+	gitIn(t, dir, "branch", "-f", "lane/base", "HEAD~1")
+	stateDir := t.TempDir()
+	commonDir, _ := gitCommonDir(dir)
+	ticksPath := review.TicksFile(stateDir, commonDir, "lane/x")
+	os.MkdirAll(filepath.Dir(ticksPath), 0o755)
+	if err := os.WriteFile(ticksPath, []byte(`{"version":1,"base":"lane/base","files":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	got := plainOverview(m)
-	for _, want := range []string{"nvim 1/4 read · 1 changed", "all read in nvim", "SCH-1 ● In Review"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in\n%s", want, got)
-		}
+	counts, err := countBranch(stateDir, readsTarget{path: dir, branch: "lane/x", base: "origin/main"})
+	if err != nil || counts.Files != 1 {
+		t.Errorf("counts = %+v, err %v; want only c.txt, the one file after the review's base", counts, err)
+	}
+}
+
+func TestCountBranchUsesTheGivenBase(t *testing.T) {
+	dir := branchRepo(t)
+	gitIn(t, dir, "branch", "lane/base", "HEAD")
+
+	counts, err := countBranch(t.TempDir(), readsTarget{path: dir, branch: "lane/x", base: "lane/base"})
+	if err != nil || counts.Files != 0 {
+		t.Errorf("counts = %+v, err %v; a branch level with its base has nothing to read", counts, err)
 	}
 }
 
 func TestGitCommonDirIsWhatThePluginHashes(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := repo.Git(dir, "init", "-q"); err != nil {
-		t.Fatal(err)
-	}
+	gitIn(t, dir, "init", "-q")
 
 	got, err := gitCommonDir(dir)
 	if err != nil {
@@ -69,16 +111,49 @@ func TestGitCommonDirIsWhatThePluginHashes(t *testing.T) {
 	}
 }
 
-func TestAMergedPRGetsNoDot(t *testing.T) {
+// readsModel is issuesModel with session "a" (issue SCH-1's) counted.
+func readsModel(t *testing.T, counts review.Counts) Model {
+	t.Helper()
 	m := issuesModel(t)
-	entry := m.featureBoards["r/f"]
-	entry.nvimReads = map[int]review.Counts{11: {Files: 4, Read: 1}}
-	pr := entry.prs[11]
-	pr.State = "MERGED"
-	entry.prs[11] = pr
-	m.featureBoards["r/f"] = entry
+	overview, err := m.featureOverview("r/f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.sessionReads = map[string]review.Counts{}
+	for _, session := range overview.Sessions {
+		if session.Branch == "a" {
+			m.sessionReads[session.Path] = counts
+		}
+	}
 
-	if got := plainOverview(m); strings.Contains(got, "●") {
-		t.Errorf("a merged PR needs no more reading:\n%s", got)
+	return m
+}
+
+func TestASessionWithCodeToReadIsMarked(t *testing.T) {
+	m := readsModel(t, review.Counts{Files: 4, Read: 1, Changed: 1})
+
+	got := plainOverview(m)
+	for _, want := range []string{"3 to read (1 changed)", "SCH-1 ● In Review"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestASessionAllReadHasNoDot(t *testing.T) {
+	m := readsModel(t, review.Counts{Files: 2, Read: 2})
+
+	got := plainOverview(m)
+	if !strings.Contains(got, "all read") || strings.Contains(got, "●") {
+		t.Errorf("want \"all read\" and no dot in\n%s", got)
+	}
+}
+
+func TestReadsProblemShowsInTheSessionsBox(t *testing.T) {
+	m := issuesModel(t)
+	m.sessionReadsProblem = "nvim reads of a: no merge base"
+
+	if got := plainOverview(m); !strings.Contains(got, "nvim reads of a: no merge base") {
+		t.Errorf("problem missing in\n%s", got)
 	}
 }

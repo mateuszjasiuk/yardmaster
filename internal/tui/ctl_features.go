@@ -304,11 +304,14 @@ func (m Model) featureOverview(key string) (ctl.FeatureOverview, error) {
 		}
 		session := m.ctlInfo(it)
 		session.Key = m.ctlShownKey(it)
+		if counts, counted := m.sessionReads[session.Path]; counted {
+			session.ToRead = &counts
+		}
 		sessions = append(sessions, session)
 	}
 	sortWaitingFirst(sessions)
 
-	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions}, nil
+	return ctl.FeatureOverview{FeatureInfo: info, Sessions: sessions, ReadsProblem: m.sessionReadsProblem}, nil
 }
 
 // readFeatureQuestions fills the overview's open questions from its notes, or
