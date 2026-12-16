@@ -30,7 +30,6 @@ type readsTarget struct {
 // sessionReadsMsg carries the counts by worktree path, and why a session has
 // none, also by worktree path.
 type sessionReadsMsg struct {
-	feature  string
 	counts   map[string]review.Counts
 	problems map[string]string
 }
@@ -54,7 +53,7 @@ func (m Model) startSessionReads(now time.Time, force bool) (Model, tea.Cmd) {
 
 	m.sessionReadsRunning, m.sessionReadsAt, m.sessionReadsFeature = true, now, feature
 
-	return m, func() tea.Msg { return countSessionReads(feature, targets) }
+	return m, func() tea.Msg { return countSessionReads(targets) }
 }
 
 // handleSessionReads keeps a count.
@@ -131,11 +130,11 @@ func (m Model) sessionBases(feature string, session ctl.WorktreeInfo) []string {
 	return bases
 }
 
-// countSessionReads counts each target of feature; one that fails leaves only
+// countSessionReads counts each target; one that fails leaves only
 // its own count out, with its problem. It runs git, so it stays off the UI
 // loop.
-func countSessionReads(feature string, targets []readsTarget) sessionReadsMsg {
-	msg := sessionReadsMsg{feature: feature, counts: map[string]review.Counts{}, problems: map[string]string{}}
+func countSessionReads(targets []readsTarget) sessionReadsMsg {
+	msg := sessionReadsMsg{counts: map[string]review.Counts{}, problems: map[string]string{}}
 	stateDir, err := review.StateDir()
 	if err != nil {
 		for _, target := range targets {
